@@ -162,19 +162,27 @@ async function runTests() {
     assert(drRes.status === 200, 'Host DR export failed');
     console.log(`[PASS] 5. Host Operations: Task #${createdTaskId} allotted, 6 masked meeting slots, DR export succeeded.`);
 
-    // 6. Participant Deliverable Update & Personal Dashboard
+    // 6. Participant Deliverable Submission to REVIEW (and 403 guard against bypassing to COMPLETED)
     await testFetch(`${base}/api/auth/login-as`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ member_id: devId })
     });
 
-    const patchTask = await testFetch(`${base}/api/tasks/${createdTaskId}`, {
+    const bypassComplete = await testFetch(`${base}/api/tasks/${createdTaskId}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ status: 'COMPLETED', deliverable_url: 'https://github.com/example/pr/1', version: 1 })
     });
-    assert(patchTask.status === 200, `Participant task update failed: ${patchTask.status}`);
+    assert(bypassComplete.status === 403, `Expected 403 when non-host bypasses REVIEW to COMPLETED, got ${bypassComplete.status}`);
+
+    const patchTask = await testFetch(`${base}/api/tasks/${createdTaskId}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status: 'REVIEW', deliverable_url: 'https://github.com/example/pr/1', version: 1 })
+    });
+    const patchTaskData = await patchTask.json();
+    assert(patchTask.status === 200 && patchTaskData.verificationTicketId, `Participant task REVIEW submission failed: ${patchTask.status}`);
 
     const dashRes = await testFetch(`${base}/api/dashboard/personal`);
     assert(dashRes.status === 200, 'Personal dashboard failed');
@@ -420,6 +428,225 @@ async function runTests() {
     const afterDelData = await afterDel.json();
     assert(afterDelData.history.length === 0, 'Expected history to be empty after delete');
     console.log(`[PASS] 15. Voting Finality (410 on reopen), Compact History Row, & Delete verified.`);
+
+    // 16. Unauthenticated Read Guards (401)
+    for (const ep of ['/api/tasklets', '/api/tasks', '/api/calendar', '/api/meetings/slots', '/api/tickets', '/api/voting/current', '/api/dashboard/stats']) {
+      const unauthRes = await fetch(`${base}${ep}`);
+      assert(unauthRes.status === 401, `Expected 401 for unauthenticated ${ep}, got ${unauthRes.status}`);
+    }
+    console.log(`[PASS] 16. Unauthenticated Read Guards: All protected GET endpoints return 401.`);
+
+    // 17. Tasklet PATCH Ownership Guard (403)
+    const hostSelfTl = await testFetch(`${base}/api/tasklets`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ receiver_id: host.id, title: 'Host Private Note', description: 'Internal' })
+    });
+    const hostSelfTlData = await hostSelfTl.json();
+    const hostTlId = hostSelfTlData.id;
+    assert(hostSelfTl.status === 201 && hostTlId, 'Failed to create host private tasklet');
+
+    await testFetch(`${base}/api/auth/login-as`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ member_id: devId })
+    });
+    const unauthTlPatch = await testFetch(`${base}/api/tasklets/${hostTlId}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status: 'DONE' })
+    });
+    assert(unauthTlPatch.status === 403, `Expected 403 for non-owner tasklet PATCH, got ${unauthTlPatch.status}`);
+    console.log(`[PASS] 17. Tasklet PATCH Ownership Guard verified (403).`);
+
+    // 18. AI Thread Ownership Guard (403)
+    const hostThreadId = aiChatData.threadId;
+    assert(hostThreadId, 'Expected host AI threadId from step 8');
+    const hijackedChat = await testFetch(`${base}/api/ai/chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message: 'Read host thread', threadId: hostThreadId })
+    });
+    assert(hijackedChat.status === 403, `Expected 403 for cross-user AI threadId, got ${hijackedChat.status}`);
+    console.log(`[PASS] 18. AI Thread Ownership Guard verified (403).`);
+
+    // 19. Full Disaster Recovery Export Tables
+    await testFetch(`${base}/api/auth/login-as`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ member_id: host.id })
+    });
+    const fullDrRes = await testFetch(`${base}/api/disaster-recovery/export`, { method: 'POST' });
+    const fullDrData = await fullDrRes.json();
+    const tables = fullDrData?.snapshot?.tables || {};
+    for (const tbl of ['members', 'tasks', 'meeting_slots', 'calendar_events', 'audit_events', 'voting_sessions', 'tasklets', 'access_tickets', 'ai_threads', 'ai_messages', 'member_memories']) {
+      assert(Array.isArray(tables[tbl]), `DR export missing table: ${tbl}`);
+    }
+    console.log(`[PASS] 19. Full Disaster Recovery Export verified (all 14 tables present).`);
+
+    // 20. OAuth CSRF State Rejection
+    const oauthCsrfRes = await fetch(`${base}/api/auth/google/callback?code=fake&state=tampered.123.sig`, { redirect: 'manual' });
+    assert(oauthCsrfRes.status === 302 && (oauthCsrfRes.headers.get('location') || '').includes('csrf_state_mismatch'), 'Expected OAuth CSRF redirect');
+    console.log(`[PASS] 20. OAuth CSRF State Rejection verified.`);
+
+    // 21. Enforceable 2-Man Ticket Scope (dr_export) & Recent Activity
+    await testFetch(`${base}/api/auth/login-as`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ member_id: devId })
+    });
+    const devDrTicketRes = await testFetch(`${base}/api/tickets`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: 'Emergency DR Snapshot', reason: 'Backup check', scope: 'dr_export', duration_minutes: 15 })
+    });
+    const devDrTicket = await devDrTicketRes.json();
+    assert(devDrTicketRes.status === 201 && devDrTicket.id, 'Failed to raise dr_export ticket');
+
+    await testFetch(`${base}/api/auth/login-as`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ member_id: host.id })
+    });
+    const approveDrRes = await testFetch(`${base}/api/tickets/${devDrTicket.id}/approve`, { method: 'POST' });
+    assert(approveDrRes.status === 200, 'Host failed to approve dr_export ticket');
+
+    await testFetch(`${base}/api/auth/login-as`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ member_id: devId })
+    });
+    const devDrAllowed = await testFetch(`${base}/api/disaster-recovery/export`, { method: 'POST' });
+    assert(devDrAllowed.status === 200, `Expected 200 for DR export with approved dr_export ticket, got ${devDrAllowed.status}`);
+
+    const personalCheck = await testFetch(`${base}/api/dashboard/personal`);
+    const personalData = await personalCheck.json();
+    assert(Array.isArray(personalData.recentActivity) && personalData.recentActivity.length > 0, 'Expected recentActivity in personal dashboard');
+    console.log(`[PASS] 21. Enforceable 2-Man Ticket Scope (dr_export) & Recent Activity verified.`);
+
+    // 22. 2-Peer Sprint Deliverable Verification (2 independent reviewers + feedback -> auto COMPLETED)
+    await testFetch(`${base}/api/auth/login-as`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ member_id: host.id })
+    });
+    // Onboard a second peer reviewer so 3 active members exist (required_approvals = 2)
+    const peer2Res = await testFetch(`${base}/api/members`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'peer2@frontier.local', name: 'Peer Two', handle: 'peer_two', role: 'QA Engineer', team_track: 'backend' })
+    });
+    const peer2Data = await peer2Res.json();
+    const peer2Id = peer2Data.id;
+    assert(peer2Id, 'Failed to onboard peer2');
+
+    // Dev submits a new task to REVIEW (now 3 members exist -> required_approvals = 2)
+    const verifyTaskRes = await testFetch(`${base}/api/tasks`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: '2-Peer Verified Feature', track: 'frontend', assignee_id: devId })
+    });
+    const verifyTaskData = await verifyTaskRes.json();
+    const verifyTaskId = verifyTaskData.taskId;
+
+    await testFetch(`${base}/api/auth/login-as`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ member_id: devId })
+    });
+    const submitRevRes = await testFetch(`${base}/api/tasks/${verifyTaskId}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status: 'REVIEW', deliverable_url: 'https://github.com/example/pr/2', deliverable_notes: 'Ready for 2-peer check', version: 1 })
+    });
+    const submitRevData = await submitRevRes.json();
+    const vTicketId = submitRevData.verificationTicketId;
+    assert(submitRevRes.status === 200 && vTicketId, 'Expected verificationTicketId on REVIEW');
+
+    // Assignee cannot self-verify
+    const selfVerify = await testFetch(`${base}/api/tickets/${vTicketId}/review`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ decision: 'APPROVED', feedback: 'Self LGTM' })
+    });
+    assert(selfVerify.status === 403, `Expected 403 for self-verification, got ${selfVerify.status}`);
+
+    // Reviewer 1 (Host) verifies (1/2)
+    await testFetch(`${base}/api/auth/login-as`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ member_id: host.id })
+    });
+    const rev1 = await testFetch(`${base}/api/tickets/${vTicketId}/review`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ decision: 'APPROVED', feedback: 'UI & code look clean.' })
+    });
+    const rev1Data = await rev1.json();
+    assert(rev1.status === 200 && rev1Data.approvalsCount === 1 && rev1Data.taskCompleted === false, `Expected 1/2 partial verify, got ${JSON.stringify(rev1Data)}`);
+
+    // Reviewer 2 (Peer Two) verifies (2/2) -> Task auto-completes!
+    await testFetch(`${base}/api/auth/login-as`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ member_id: peer2Id })
+    });
+    const rev2 = await testFetch(`${base}/api/tickets/${vTicketId}/review`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ decision: 'APPROVED', feedback: 'Tested locally, LGTM!' })
+    });
+    const rev2Data = await rev2.json();
+    assert(rev2.status === 200 && rev2Data.approvalsCount === 2 && rev2Data.taskCompleted === true, `Expected 2/2 auto-complete, got ${JSON.stringify(rev2Data)}`);
+
+    const tasksCheckRes = await testFetch(`${base}/api/tasks`);
+    const tasksCheckData = await tasksCheckRes.json();
+    const completedTask = (tasksCheckData.tasks || []).find(t => t.id === verifyTaskId);
+    assert(completedTask && completedTask.status === 'COMPLETED' && completedTask.verification?.reviews?.length === 2, 'Expected task COMPLETED with 2 peer reviews');
+    console.log(`[PASS] 22. 2-Peer Sprint Deliverable Verification (2 independent reviewers + feedback -> auto COMPLETED) verified.`);
+
+    // 23. Optional GitHub Commit Links on Task & Sprint Verifier Ticket
+    await testFetch(`${base}/api/auth/login-as`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ member_id: host.id })
+    });
+    const commitTaskRes = await testFetch(`${base}/api/tasks`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: 'Task With Commit Links', track: 'backend', assignee_id: devId })
+    });
+    const commitTaskData = await commitTaskRes.json();
+    const commitTaskId = commitTaskData.taskId;
+
+    await testFetch(`${base}/api/auth/login-as`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ member_id: devId })
+    });
+    const badCommitRes = await testFetch(`${base}/api/tasks/${commitTaskId}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status: 'REVIEW', commit_links: ['http://insecure.example.com/commit/123'], version: 1 })
+    });
+    assert(badCommitRes.status === 400, `Expected 400 for non-HTTPS commit link, got ${badCommitRes.status}`);
+
+    const goodCommitUrl = 'https://github.com/potatobun321/fronterAI-repo/commit/3084f51';
+    const goodCommitRes = await testFetch(`${base}/api/tasks/${commitTaskId}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status: 'REVIEW', commit_links: [goodCommitUrl], version: 1 })
+    });
+    assert(goodCommitRes.status === 200, `Expected 200 for valid commit_links, got ${goodCommitRes.status}`);
+
+    const tasksAfterCommit = await (await testFetch(`${base}/api/tasks`)).json();
+    const tWithCommits = (tasksAfterCommit.tasks || []).find(t => t.id === commitTaskId);
+    assert(Array.isArray(tWithCommits?.commit_links) && tWithCommits.commit_links[0] === goodCommitUrl, 'Expected parsed commit_links on task');
+
+    const ticketsAfterCommit = await (await testFetch(`${base}/api/tickets`)).json();
+    const tkWithCommits = (ticketsAfterCommit.tickets || []).find(tk => tk.task_id === commitTaskId);
+    assert(Array.isArray(tkWithCommits?.task_commit_links) && tkWithCommits.task_commit_links[0] === goodCommitUrl, 'Expected parsed task_commit_links on ticket');
+    console.log(`[PASS] 23. Optional GitHub Commit Links (HTTPS validation + task & ticket serialization) verified.`);
 
     console.log('\n🎉 ALL CLOUDFLARE WORKER + D1 VERIFICATION CHECKS PASSED!');
   } catch (err) {

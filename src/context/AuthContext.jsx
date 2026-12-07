@@ -8,6 +8,7 @@ export function AuthProvider({ children }) {
   const [members, setMembers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [authNotice, setAuthNotice] = useState(null);
+  const [authBanner, setAuthBanner] = useState(null);
   const [theme, setTheme] = useState(() => localStorage.getItem('frontier_theme') || 'dark');
 
   useEffect(() => {
@@ -50,29 +51,36 @@ export function AuthProvider({ children }) {
     const emailParam = params.get('email');
 
     if (authParam === 'pending_approval') {
-      setAuthNotice({
+      const notice = {
         type: 'info',
         message: `Access request for ${emailParam || 'your account'} is pending Host approval.`
-      });
+      };
+      setAuthNotice(notice);
+      setAuthBanner(notice);
       params.delete('auth');
       params.delete('email');
     } else if (authParam === 'oauth_success') {
       setAuthNotice({ type: 'success', message: 'Signed in with Google.' });
       params.delete('auth');
     } else if (authParam === 'login_required') {
-      setAuthNotice({ type: 'info', message: 'Please sign in to join the meeting.' });
+      const notice = { type: 'info', message: 'Please sign in to join the meeting.' };
+      setAuthNotice(notice);
+      setAuthBanner(notice);
       params.delete('auth');
     } else if (errorParam) {
       const errorMessages = {
         oauth_not_configured: 'Google OAuth is not configured on the server.',
         csrf_state_mismatch: 'Sign-in state expired or mismatched. Please try again.',
         token_exchange_failed: 'Google token exchange failed. Please try again.',
+        access_denied: 'Google Sign-In was denied (check if the OAuth app is in Testing mode or access was cancelled).',
         oauth_internal_error: 'Authentication failed due to a server error.'
       };
-      setAuthNotice({
+      const notice = {
         type: 'error',
         message: errorMessages[errorParam] || `Sign-in error: ${errorParam}`
-      });
+      };
+      setAuthNotice(notice);
+      setAuthBanner(notice);
       params.delete('error');
     }
 
@@ -130,7 +138,9 @@ export function AuthProvider({ children }) {
       refreshUser,
       loadMembers,
       authNotice,
-      clearAuthNotice: () => setAuthNotice(null)
+      authBanner,
+      clearAuthNotice: () => setAuthNotice(null),
+      clearAuthBanner: () => setAuthBanner(null)
     }}>
       {children}
     </AuthContext.Provider>

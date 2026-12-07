@@ -749,10 +749,11 @@ button, input, select, textarea {
 }
 
 .agentic-empty-state {
-  margin: auto;
-  max-width: 520px;
+  margin: 18px auto auto;
+  max-width: 640px;
+  width: 100%;
   text-align: center;
-  padding: 24px 16px;
+  padding: 20px 16px;
 }
 
 .agentic-starter-grid {
@@ -787,6 +788,91 @@ button, input, select, textarea {
   gap: 12px;
   overflow-y: auto;
   min-height: 0;
+}
+
+.pulse-activity-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.pulse-activity-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface-elevated);
+  font-size: 0.72rem;
+}
+
+.pulse-activity-action {
+  font-family: var(--font-mono);
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pulse-activity-meta {
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.chat-md {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.chat-md-heading {
+  font-weight: 700;
+  font-size: 0.9rem;
+  color: var(--text-primary);
+  margin-top: 4px;
+}
+
+.chat-md-bullet {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.chat-md-dot {
+  color: var(--google-blue);
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.chat-md-line {
+  line-height: 1.48;
+}
+
+.chat-inline-code {
+  font-family: var(--font-mono);
+  font-size: 0.78em;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(138, 180, 248, 0.14);
+  color: var(--google-blue);
+}
+
+.chat-md-toggle {
+  align-self: flex-start;
+  margin-top: 4px;
+  background: transparent;
+  border: none;
+  padding: 0;
+  color: var(--google-blue);
+  font-size: 0.74rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.mobile-pulse-backdrop,
+.mobile-pulse-sheet-header {
+  display: none;
 }
 
 .mobile-pulse-strip {
@@ -1139,11 +1225,38 @@ button, input, select, textarea {
     display: none;
   }
 
+  .mobile-pulse-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.52);
+    z-index: 94;
+  }
+
   .agentic-pulse-rail.mobile-expanded {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-    max-height: 36dvh;
-    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    max-height: 72dvh;
+    padding: 14px 14px calc(18px + env(safe-area-inset-bottom, 0px));
+    background: var(--bg-surface);
+    border-top: 1px solid var(--border-default);
+    border-top-left-radius: var(--radius-lg);
+    border-top-right-radius: var(--radius-lg);
+    box-shadow: var(--shadow-lg);
+    z-index: 95;
+    overflow-y: auto;
+  }
+
+  .mobile-pulse-sheet-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--border-subtle);
   }
 }
 
@@ -1217,13 +1330,44 @@ button, input, select, textarea {
   .members-grid,
   .bridges-grid,
   .responsive-grid-2,
-  .form-grid-2,
-  .agentic-starter-grid {
+  .form-grid-2 {
     grid-template-columns: 1fr;
   }
 
+  .agentic-starter-grid {
+    display: flex;
+    overflow-x: auto;
+    gap: 8px;
+    padding-bottom: 4px;
+    margin-top: 12px;
+  }
+
+  .agentic-starter-card {
+    min-width: 175px;
+    flex-shrink: 0;
+    padding: 10px 12px;
+  }
+
+  .oracle-chat-feed {
+    padding: 10px;
+    gap: 8px;
+  }
+
+  .chat-bubble {
+    padding: 8px 11px;
+    font-size: 0.82rem;
+    line-height: 1.42;
+    max-width: 94%;
+  }
+
+  .action-card {
+    padding: 9px 10px;
+    margin-top: 8px;
+  }
+
   .agentic-empty-state {
-    padding: 12px 6px;
+    margin: 8px auto auto;
+    padding: 10px 6px;
   }
 
   .oracle-drawer {
@@ -1298,5 +1442,203 @@ button, input, select, textarea {
   .mobile-tab-label {
     font-size: 0.66rem;
     font-weight: 500;
+  }
+}
+
+
+/* ==========================================================================
+   Frontier AI Minimal Landing Page (armada.build-inspired)
+   ========================================================================== */
+
+.landing-page {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background:
+    radial-gradient(800px 360px at 50% -10%, rgba(138, 180, 248, 0.08), transparent 70%),
+    var(--bg-canvas);
+  color: var(--text-primary);
+}
+
+.landing-nav {
+  max-width: 960px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 20px 24px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.landing-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 700;
+  font-size: 1.05rem;
+  letter-spacing: -0.02em;
+}
+
+.landing-tag {
+  font-family: var(--font-mono);
+  font-size: 0.64rem;
+  padding: 2px 7px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-surface-elevated);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-muted);
+  letter-spacing: 0.06em;
+}
+
+.landing-main {
+  flex: 1;
+  max-width: 960px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 40px 24px 64px;
+  display: flex;
+  flex-direction: column;
+  gap: 56px;
+}
+
+.landing-hero {
+  max-width: 680px;
+}
+
+.landing-kicker {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  letter-spacing: 0.08em;
+  color: var(--google-blue);
+  margin-bottom: 14px;
+}
+
+.landing-title {
+  font-size: clamp(2.2rem, 5vw, 3.4rem);
+  font-weight: 700;
+  line-height: 1.08;
+  letter-spacing: -0.03em;
+  margin: 0 0 18px;
+}
+
+.landing-subtitle {
+  font-size: 1.04rem;
+  line-height: 1.6;
+  color: var(--text-secondary);
+  margin: 0 0 26px;
+}
+
+.landing-cta-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.landing-section-label {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  letter-spacing: 0.08em;
+  color: var(--text-muted);
+  margin-bottom: 14px;
+}
+
+.landing-pillars-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.landing-pillar-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 18px;
+}
+
+.landing-pillar-card h3 {
+  font-size: 0.96rem;
+  font-weight: 600;
+  margin: 0 0 6px;
+}
+
+.landing-pillar-card p {
+  font-size: 0.84rem;
+  line-height: 1.5;
+  color: var(--text-secondary);
+  margin: 0;
+}
+
+.landing-members-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.landing-member-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+}
+
+.landing-member-name {
+  font-weight: 600;
+  font-size: 0.92rem;
+}
+
+.landing-member-name a {
+  color: var(--text-primary);
+  text-decoration: none;
+}
+
+.landing-member-name a:hover {
+  color: var(--google-blue);
+}
+
+.landing-member-role {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+.landing-footer {
+  max-width: 960px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 20px 24px;
+  border-top: 1px solid var(--border-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.landing-footer-link {
+  background: transparent;
+  border: none;
+  color: var(--google-blue);
+  font-weight: 600;
+  cursor: pointer;
+  font-size: 0.82rem;
+}
+
+@media (max-width: 768px) {
+  .landing-nav {
+    padding: 14px 16px;
+  }
+
+  .landing-main {
+    padding: 24px 16px 40px;
+    gap: 36px;
+  }
+
+  .landing-pillars-grid,
+  .landing-members-grid {
+    grid-template-columns: 1fr;
   }
 }

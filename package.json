@@ -7,11 +7,15 @@
   "scripts": {
     "start": "wrangler dev",
     "dev": "node scripts/dev.mjs",
+    "dev:sandbox": "node scripts/dev.mjs --sandbox",
+    "seed:sandbox": "node scripts/seed-local.mjs",
     "dev:client": "vite",
     "dev:cf": "wrangler dev",
     "deploy": "wrangler deploy",
     "build": "vite build",
-    "test": "node test_prototype.js"
+    "lint:syntax": "node scripts/check-syntax.mjs",
+    "test": "node test_prototype.js",
+    "check": "npm run lint:syntax && npm run build && npm test"
   },
   "keywords": [
     "frontier-ai",

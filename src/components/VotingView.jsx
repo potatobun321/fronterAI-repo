@@ -5,6 +5,7 @@ import { useToast } from '../context/ToastContext';
 import { ConfirmModal } from './ConfirmModal';
 import { Modal } from './Modal';
 import { Vote, Key, CheckCircle, Shield, Lock, Plus, Star, Users, CheckSquare, Trash2, History } from 'lucide-react';
+import { formatISTDate } from '../utils/time';
 
 export function VotingView() {
   const { currentUser, isHost, members } = useAuth();
@@ -542,7 +543,7 @@ export function VotingView() {
                       </div>
                     </td>
                     <td style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>
-                      {item.created_at ? new Date(item.created_at).toLocaleDateString() : '—'}
+                      {item.created_at ? formatISTDate(item.created_at) : '—'}
                     </td>
                     <td>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontWeight: 600, color: 'var(--google-amber)' }}>

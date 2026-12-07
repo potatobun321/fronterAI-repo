@@ -2,11 +2,17 @@ import { spawn } from 'node:child_process';
 import path from 'node:path';
 import process from 'node:process';
 
-console.log('\x1b[36m%s\x1b[0m', '🚀 Starting Frontier AI Cloudflare Full-Stack Dev Environment...\n');
+const useSandbox = process.argv.includes('--sandbox');
+const wranglerEntry = path.join('node_modules', 'wrangler', 'bin', 'wrangler.js');
+const workerArgs = [wranglerEntry, 'dev', '--local', '--port', '8787'];
+if (useSandbox) {
+  workerArgs.push('--persist-to', path.join('.wrangler', 'group-sandbox'));
+}
+
+console.log('\x1b[36m%s\x1b[0m', `🚀 Starting Frontier AI Cloudflare Full-Stack Dev Environment${useSandbox ? ' (Isolated Sandbox)' : ''}...\n`);
 
 // 1. Start Cloudflare Worker + local D1 via Wrangler
-const wranglerEntry = path.join('node_modules', 'wrangler', 'bin', 'wrangler.js');
-const worker = spawn(process.execPath, [wranglerEntry, 'dev', '--port', '8787'], {
+const worker = spawn(process.execPath, workerArgs, {
   stdio: ['inherit', 'pipe', 'pipe']
 });
 

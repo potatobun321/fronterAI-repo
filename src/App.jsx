@@ -7,6 +7,7 @@ import { Sidebar } from './components/Sidebar';
 import { MobileBottomNav } from './components/MobileBottomNav';
 import { CommandPalette } from './components/CommandPalette';
 import { AuthGate } from './components/AuthGate';
+import { LandingPage } from './components/LandingPage';
 
 const AgenticWorkspace = lazy(() => import('./components/AgenticWorkspace').then(m => ({ default: m.AgenticWorkspace })));
 const TasksView = lazy(() => import('./components/TasksView').then(m => ({ default: m.TasksView })));
@@ -19,6 +20,11 @@ const OraclePanel = lazy(() => import('./components/OraclePanel').then(m => ({ d
 function AppContent() {
   const { currentUser, isHost, loading, theme, toggleTheme, authNotice, clearAuthNotice } = useAuth();
   const toast = useToast();
+  const [showAuthGate, setShowAuthGate] = useState(() => {
+    if (typeof window === 'undefined') return false;
+    const p = new URLSearchParams(window.location.search);
+    return Boolean(p.get('auth') || p.get('error'));
+  });
   const [currentView, setCurrentView] = useState(() => localStorage.getItem('frontier_active_view') || 'command');
   const [isOracleOpen, setIsOracleOpen] = useState(false);
   const [isCmdOpen, setIsCmdOpen] = useState(false);
@@ -98,7 +104,10 @@ function AppContent() {
   }
 
   if (!currentUser) {
-    return <AuthGate />;
+    if (!showAuthGate) {
+      return <LandingPage onEnterWorkspace={() => setShowAuthGate(true)} />;
+    }
+    return <AuthGate onBackToHome={() => setShowAuthGate(false)} />;
   }
 
   return (

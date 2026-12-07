@@ -4,6 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { Modal } from './Modal';
 import { Shield, FileText, Download, Check, X, Search, Plus } from 'lucide-react';
+import { formatISTTime } from '../utils/time';
 
 export function SettingsView() {
   const { currentUser, isHost } = useAuth();
@@ -13,8 +14,15 @@ export function SettingsView() {
   const [loading, setLoading] = useState(true);
   const [searchAudit, setSearchAudit] = useState('');
   const [isTicketModalOpen, setIsTicketModalOpen] = useState(false);
+  const [modalMode, setModalMode] = useState('verify'); // 'verify' | 'access'
+  const [tasks, setTasks] = useState([]);
+  const [selectedTaskId, setSelectedTaskId] = useState('');
+  const [deliverableUrl, setDeliverableUrl] = useState('');
+  const [deliverableNotes, setDeliverableNotes] = useState('');
+  const [commitLinksText, setCommitLinksText] = useState('');
+  const [feedbackByTicket, setFeedbackByTicket] = useState({});
   const [ticketTitle, setTicketTitle] = useState('');
-  const [ticketScope, setTicketScope] = useState('production_d1_write');
+  const [ticketScope, setTicketScope] = useState('dr_export');
   const [ticketReason, setTicketReason] = useState('');
   const [ticketDuration, setTicketDuration] = useState(30);
 
@@ -22,8 +30,17 @@ export function SettingsView() {
     try {
       if (currentUser) {
         try {
-          const tRes = await api.getTickets();
+          const [tRes, tasksRes] = await Promise.all([
+            api.getTickets(),
+            api.getTasks().catch(() => ({ tasks: [] }))
+          ]);
           if (tRes && tRes.tickets) setTickets(tRes.tickets);
+          const allTasks = tasksRes?.tasks || [];
+          setTasks(allTasks);
+          const submittable = allTasks.filter(t => (isHost || t.assignee_id === currentUser.id) && t.status !== 'COMPLETED' && t.status !== 'REVIEW');
+          if (submittable.length > 0 && !selectedTaskId) {
+            setSelectedTaskId(String(submittable[0].id));
+          }
         } catch (_) { }
       }
       if (isHost) {
@@ -45,6 +62,33 @@ export function SettingsView() {
 
   const handleRaiseTicket = async (e) => {
     e.preventDefault();
+    if (modalMode === 'verify') {
+      const task = tasks.find(t => String(t.id) === String(selectedTaskId));
+      if (!task) {
+        toast.error('Please select a sprint task to submit for verification.');
+        return;
+      }
+      try {
+        await api.updateTask(task.id, {
+          status: 'REVIEW',
+          deliverable_url: deliverableUrl.trim() || task.deliverable_url || '',
+          deliverable_notes: deliverableNotes.trim() || task.deliverable_notes || '',
+          commit_links: commitLinksText.trim() ? commitLinksText : undefined,
+          version: task.version
+        });
+        setIsTicketModalOpen(false);
+        setDeliverableUrl('');
+        setDeliverableNotes('');
+        setCommitLinksText('');
+        toast.success(`Submitted Task #${task.id} for 2-peer verification`);
+        window.dispatchEvent(new CustomEvent('frontier:workspace-updated'));
+        await loadSettingsData();
+      } catch (err) {
+        toast.error(`Failed to submit task: ${err.message}`);
+      }
+      return;
+    }
+
     if (!ticketTitle.trim() || !ticketReason.trim() || !ticketScope.trim()) return;
     try {
       await api.createTicket({
@@ -56,7 +100,8 @@ export function SettingsView() {
       setIsTicketModalOpen(false);
       setTicketTitle('');
       setTicketReason('');
-      toast.success('Access ticket raised for 2-Man Rule approval');
+      toast.success('Elevated access ticket raised for peer sign-off');
+      window.dispatchEvent(new CustomEvent('frontier:workspace-updated'));
       await loadSettingsData();
     } catch (err) {
       toast.error(`Failed to raise ticket: ${err.message}`);
@@ -129,14 +174,14 @@ export function SettingsView() {
     <div className="view-container">
       <div className="view-header">
         <div className="view-title-group">
-          <h2>Governance & Audit</h2>
-          <p>Access approvals, system audit events, and data snapshots</p>
+          <h2>Sprint Verifier & Audit</h2>
+          <p>2-peer deliverable verifications, audit events, and data snapshots</p>
         </div>
 
         <div className="view-actions">
           {currentUser && (
             <button className="btn btn-primary" onClick={() => setIsTicketModalOpen(true)}>
-              <Plus size={15} /> Raise Access Ticket
+              <Plus size={15} /> Submit for Verification
             </button>
           )}
           {isHost && (
@@ -155,7 +200,7 @@ export function SettingsView() {
           {currentUser ? (
             <div className="card">
               <h3 style={{ fontSize: '1rem', fontWeight: 600, marginBottom: '14px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <Shield size={16} style={{ color: 'var(--google-amber)' }} /> 2-Man Rule Governance Tickets
+                <Shield size={16} style={{ color: 'var(--google-amber)' }} /> 2-Peer Sprint Verifications & Tickets
               </h3>
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
@@ -164,24 +209,111 @@ export function SettingsView() {
                     <div>
                       <div style={{ fontWeight: 600, fontSize: '0.9rem' }}>{ticket.title}</div>
                       <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-                        Scope: {ticket.scope} • Requester: @{ticket.requester_handle || ticket.requester_name || ticket.requester_id} • Status: {ticket.status}
+                        {ticket.scope === 'SPRINT_VERIFY'
+                          ? `Sprint Verify (${ticket.approvals_count || 0}/${ticket.required_approvals || 2})`
+                          : `Scope: ${ticket.scope}`} • Submitter: @{ticket.requester_handle || ticket.requester_name || ticket.requester_id} • Status: {ticket.status}
                       </div>
                       {ticket.reason && <div style={{ fontSize: '0.76rem', color: 'var(--text-secondary)', marginTop: '4px' }}>"{ticket.reason}"</div>}
+                      {(ticket.task_deliverable_url || ticket.task_commit_links?.length > 0) && (
+                        <div style={{ marginTop: '4px', fontSize: '0.74rem', display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
+                          {ticket.task_deliverable_url && (
+                            <a href={ticket.task_deliverable_url} target="_blank" rel="noreferrer" style={{ color: 'var(--google-blue)' }}>
+                              View Deliverable Link ↗
+                            </a>
+                          )}
+                          {(ticket.task_commit_links || []).map((link, idx) => {
+                            const shaMatch = link.match(/\/commit\/([a-fA-F0-9]{7,40})/);
+                            const label = shaMatch ? `Commit ${shaMatch[1].slice(0, 7)} ↗` : `Commit ${idx + 1} ↗`;
+                            return (
+                              <a
+                                key={link}
+                                href={link}
+                                target="_blank"
+                                rel="noreferrer"
+                                style={{
+                                  fontFamily: 'var(--font-mono)',
+                                  fontSize: '0.7rem',
+                                  padding: '1px 7px',
+                                  borderRadius: 'var(--radius-pill)',
+                                  background: 'var(--bg-surface)',
+                                  border: '1px solid var(--border-subtle)',
+                                  color: 'var(--google-blue)',
+                                  textDecoration: 'none'
+                                }}
+                              >
+                                {label}
+                              </a>
+                            );
+                          })}
+                        </div>
+                      )}
+                      {ticket.reviews?.length > 0 && (
+                        <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)', marginTop: '4px' }}>
+                          {ticket.reviews.map(r => `@${r.reviewer_handle || r.reviewer_name}: ${r.decision}${r.feedback ? ` ("${r.feedback}")` : ''}`).join(' · ')}
+                        </div>
+                      )}
                     </div>
 
                     {ticket.status === 'PENDING_APPROVAL' && (
-                      ticket.requester_id === currentUser.id ? (
+                      ticket.requester_id === currentUser.id || ticket.task_assignee_id === currentUser.id ? (
                         <span style={{ fontSize: '0.74rem', color: 'var(--google-amber)', fontWeight: 500 }}>
-                          Awaiting peer sign-off
+                          Awaiting 2-peer verification
+                        </span>
+                      ) : (ticket.reviews || []).some(r => r.reviewer_id === currentUser.id) ? (
+                        <span style={{ fontSize: '0.74rem', color: 'var(--google-green)', fontWeight: 500 }}>
+                          You verified ({ticket.approvals_count || 0}/{ticket.required_approvals || 2})
                         </span>
                       ) : (
-                        <div className="view-actions">
-                          <button className="btn btn-primary" style={{ padding: '4px 10px', fontSize: '0.76rem' }} onClick={() => handleSignOffTicket(ticket.id)}>
-                            <Check size={12} /> Sign Off
-                          </button>
-                          <button className="btn btn-secondary" style={{ padding: '4px 10px', fontSize: '0.76rem', color: 'var(--google-red)' }} onClick={() => handleDenyTicket(ticket.id)}>
-                            <X size={12} /> Deny
-                          </button>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', minWidth: '220px' }}>
+                          {ticket.scope === 'SPRINT_VERIFY' && (
+                            <input
+                              className="form-input"
+                              style={{ padding: '5px 8px', fontSize: '0.74rem' }}
+                              placeholder="Leave verification feedback..."
+                              value={feedbackByTicket[ticket.id] || ''}
+                              onChange={e => setFeedbackByTicket(prev => ({ ...prev, [ticket.id]: e.target.value }))}
+                            />
+                          )}
+                          <div className="view-actions">
+                            <button
+                              className="btn btn-primary"
+                              style={{ padding: '4px 10px', fontSize: '0.76rem' }}
+                              onClick={async () => {
+                                if (ticket.scope === 'SPRINT_VERIFY') {
+                                  try {
+                                    const fb = (feedbackByTicket[ticket.id] || '').trim() || 'Verified in Sprint Verifier';
+                                    const res = await api.reviewTicket(ticket.id, 'APPROVED', fb);
+                                    toast.success(res.taskCompleted ? '2/2 Verified — Task completed!' : `Verified (${res.approvalsCount}/${res.requiredApprovals})`);
+                                    window.dispatchEvent(new CustomEvent('frontier:workspace-updated'));
+                                    await loadSettingsData();
+                                  } catch (err) { toast.error(err.message); }
+                                } else {
+                                  handleSignOffTicket(ticket.id);
+                                }
+                              }}
+                            >
+                              <Check size={12} /> {ticket.scope === 'SPRINT_VERIFY' ? 'Verify' : 'Sign Off'}
+                            </button>
+                            <button
+                              className="btn btn-secondary"
+                              style={{ padding: '4px 10px', fontSize: '0.76rem', color: 'var(--google-red)' }}
+                              onClick={async () => {
+                                if (ticket.scope === 'SPRINT_VERIFY') {
+                                  try {
+                                    const fb = (feedbackByTicket[ticket.id] || '').trim() || 'Changes requested in Sprint Verifier';
+                                    await api.reviewTicket(ticket.id, 'CHANGES_REQUESTED', fb);
+                                    toast.info('Changes requested — returned to In Progress');
+                                    window.dispatchEvent(new CustomEvent('frontier:workspace-updated'));
+                                    await loadSettingsData();
+                                  } catch (err) { toast.error(err.message); }
+                                } else {
+                                  handleDenyTicket(ticket.id);
+                                }
+                              }}
+                            >
+                              <X size={12} /> {ticket.scope === 'SPRINT_VERIFY' ? 'Changes' : 'Deny'}
+                            </button>
+                          </div>
                         </div>
                       )
                     )}
@@ -190,7 +322,7 @@ export function SettingsView() {
 
                 {tickets.length === 0 && (
                   <div style={{ padding: '20px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.82rem' }}>
-                    No pending multi-party governance tickets.
+                    No deliverables or tickets awaiting verification.
                   </div>
                 )}
               </div>
@@ -241,7 +373,7 @@ export function SettingsView() {
                 {filteredAudit.slice(0, 30).map(ev => (
                   <tr key={ev.id}>
                     <td style={{ fontFamily: 'var(--font-mono)', fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                      {new Date(ev.timestamp).toLocaleTimeString()}
+                      {formatISTTime(ev.timestamp)}
                     </td>
                     <td style={{ fontWeight: 500 }}>@{ev.actor_handle}</td>
                     <td>
@@ -275,59 +407,136 @@ export function SettingsView() {
       <Modal
         isOpen={isTicketModalOpen}
         onClose={() => setIsTicketModalOpen(false)}
-        title="Raise 2-Man Rule Access Ticket"
+        title={modalMode === 'verify' ? 'Submit Deliverable for 2-Peer Verification' : 'Raise Elevated Access Request'}
         footer={
           <>
             <button className="btn btn-secondary" onClick={() => setIsTicketModalOpen(false)}>Cancel</button>
-            <button className="btn btn-primary" onClick={handleRaiseTicket}>Submit Request</button>
+            <button className="btn btn-primary" onClick={handleRaiseTicket}>
+              {modalMode === 'verify' ? 'Submit for Verification' : 'Submit Request'}
+            </button>
           </>
         }
       >
+        <div style={{ display: 'flex', gap: '8px', marginBottom: '12px' }}>
+          <button
+            type="button"
+            className={`btn ${modalMode === 'verify' ? 'btn-primary' : 'btn-secondary'}`}
+            style={{ flex: 1, fontSize: '0.78rem' }}
+            onClick={() => setModalMode('verify')}
+          >
+            Sprint Deliverable
+          </button>
+          <button
+            type="button"
+            className={`btn ${modalMode === 'access' ? 'btn-primary' : 'btn-secondary'}`}
+            style={{ flex: 1, fontSize: '0.78rem' }}
+            onClick={() => setModalMode('access')}
+          >
+            Elevated Access
+          </button>
+        </div>
+
         <form onSubmit={handleRaiseTicket} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-          <div className="form-group">
-            <label>Request Title *</label>
-            <input
-              className="form-input"
-              value={ticketTitle}
-              onChange={e => setTicketTitle(e.target.value)}
-              placeholder="e.g. Temporary Production D1 Migration Access"
-              required
-            />
-          </div>
-          <div className="form-grid-2">
-            <div className="form-group">
-              <label>Privilege Scope *</label>
-              <input
-                className="form-input"
-                value={ticketScope}
-                onChange={e => setTicketScope(e.target.value)}
-                placeholder="e.g. production_d1_write"
-                required
-              />
-            </div>
-            <div className="form-group">
-              <label>Duration (min)</label>
-              <input
-                type="number"
-                min={5}
-                max={240}
-                className="form-input"
-                value={ticketDuration}
-                onChange={e => setTicketDuration(e.target.value)}
-              />
-            </div>
-          </div>
-          <div className="form-group">
-            <label>Justification / Reason *</label>
-            <textarea
-              className="form-textarea"
-              rows={3}
-              value={ticketReason}
-              onChange={e => setTicketReason(e.target.value)}
-              placeholder="Explain why temporary elevated access is needed..."
-              required
-            />
-          </div>
+          {modalMode === 'verify' ? (
+            <>
+              <div className="form-group">
+                <label>Sprint Task to Verify *</label>
+                <select
+                  className="form-select"
+                  value={selectedTaskId}
+                  onChange={e => setSelectedTaskId(e.target.value)}
+                  required
+                >
+                  {tasks.filter(t => (isHost || t.assignee_id === currentUser?.id) && t.status !== 'COMPLETED' && t.status !== 'REVIEW').length === 0 ? (
+                    <option value="">No eligible tasks in To Do / In Progress</option>
+                  ) : (
+                    tasks
+                      .filter(t => (isHost || t.assignee_id === currentUser?.id) && t.status !== 'COMPLETED' && t.status !== 'REVIEW')
+                      .map(t => (
+                        <option key={t.id} value={t.id}>
+                          #{t.id} {t.title} ({t.status})
+                        </option>
+                      ))
+                  )}
+                </select>
+              </div>
+              <div className="form-group">
+                <label>Deliverable Link (PR, Commit, or Docs URL)</label>
+                <input
+                  className="form-input"
+                  value={deliverableUrl}
+                  onChange={e => setDeliverableUrl(e.target.value)}
+                  placeholder="https://github.com/..."
+                />
+              </div>
+              <div className="form-group">
+                <label>GitHub Commit Links (Optional, one per line)</label>
+                <textarea
+                  className="form-textarea"
+                  rows={2}
+                  value={commitLinksText}
+                  onChange={e => setCommitLinksText(e.target.value)}
+                  placeholder="https://github.com/org/repo/commit/..."
+                  style={{ fontFamily: 'var(--font-mono)', fontSize: '0.78rem' }}
+                />
+              </div>
+              <div className="form-group">
+                <label>Verification Notes</label>
+                <textarea
+                  className="form-textarea"
+                  rows={3}
+                  value={deliverableNotes}
+                  onChange={e => setDeliverableNotes(e.target.value)}
+                  placeholder="What should your 2 peer reviewers check?"
+                />
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="form-group">
+                <label>Request Title *</label>
+                <input
+                  className="form-input"
+                  value={ticketTitle}
+                  onChange={e => setTicketTitle(e.target.value)}
+                  placeholder="e.g. Temporary DR Snapshot Export Access"
+                  required
+                />
+              </div>
+              <div className="form-grid-2">
+                <div className="form-group">
+                  <label>Privilege Scope *</label>
+                  <select className="form-select" value={ticketScope} onChange={e => setTicketScope(e.target.value)}>
+                    <option value="dr_export">dr_export</option>
+                    <option value="task_admin">task_admin</option>
+                    <option value="elevated_host_temp">elevated_host_temp</option>
+                  </select>
+                </div>
+                <div className="form-group">
+                  <label>Duration (min)</label>
+                  <input
+                    type="number"
+                    min={5}
+                    max={240}
+                    className="form-input"
+                    value={ticketDuration}
+                    onChange={e => setTicketDuration(e.target.value)}
+                  />
+                </div>
+              </div>
+              <div className="form-group">
+                <label>Justification / Reason *</label>
+                <textarea
+                  className="form-textarea"
+                  rows={3}
+                  value={ticketReason}
+                  onChange={e => setTicketReason(e.target.value)}
+                  placeholder="Explain why temporary elevated access is needed..."
+                  required
+                />
+              </div>
+            </>
+          )}
         </form>
       </Modal>
     </div>

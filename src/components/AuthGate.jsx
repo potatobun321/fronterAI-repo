@@ -4,8 +4,8 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { User, Send, Clock, CheckCircle, XCircle, Sun, Moon, ShieldCheck } from 'lucide-react';
 
-export function AuthGate() {
-  const { members, theme, toggleTheme, loginAs } = useAuth();
+export function AuthGate({ onBackToHome }) {
+  const { members, theme, toggleTheme, loginAs, authBanner } = useAuth();
   const toast = useToast();
   const [tab, setTab] = useState('apply'); // 'apply' | 'status'
   const [name, setName] = useState('');
@@ -67,7 +67,12 @@ export function AuthGate() {
       padding: '20px 16px',
       background: 'radial-gradient(700px 340px at 50% 0%, rgba(138, 180, 248, 0.08), transparent 70%), var(--bg-canvas)'
     }}>
-      <div style={{ position: 'fixed', top: '16px', right: '16px' }}>
+      <div style={{ position: 'fixed', top: '16px', right: '16px', display: 'flex', gap: '8px', alignItems: 'center' }}>
+        {onBackToHome && (
+          <button type="button" className="btn btn-secondary" style={{ padding: '6px 12px', fontSize: '0.78rem' }} onClick={onBackToHome}>
+            ← Frontier AI
+          </button>
+        )}
         <button className="btn-icon" onClick={toggleTheme} title="Toggle theme">
           {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
         </button>
@@ -91,6 +96,20 @@ export function AuthGate() {
         </div>
 
         {/* Google Sign-In */}
+        {authBanner && (
+          <div style={{
+            padding: '10px 12px',
+            borderRadius: 'var(--radius-sm)',
+            marginBottom: '14px',
+            fontSize: '0.8rem',
+            lineHeight: 1.45,
+            background: authBanner.type === 'error' ? 'var(--google-red-container)' : 'var(--google-blue-container)',
+            color: authBanner.type === 'error' ? 'var(--google-red-text)' : 'var(--google-blue-text)'
+          }}>
+            {authBanner.message}
+          </div>
+        )}
+
         <a
           href="/api/auth/google"
           className="btn btn-primary"

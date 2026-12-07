@@ -3,7 +3,7 @@
 # ==============================================================================
 
 name = "fronterai-repo"
-compatibility_date = "2024-04-01"
+compatibility_date = "2025-04-01"
 main = "worker.js"
 
 # Auto-build frontend into ./dist prior to deployment
@@ -14,12 +14,14 @@ command = "npm run build"
 [assets]
 directory = "./dist"
 binding = "ASSETS"
+not_found_handling = "single-page-application"
 
 # D1 Database Binding — persists across all builds
 [[d1_databases]]
 binding = "DB"
 database_name = "frontier-production-db"
 database_id = "caceef73-0711-4397-96b3-77e43c91f029"
+migrations_dir = "migrations"
 
 # Environment Variables (Non-sensitive)
 [vars]
@@ -29,4 +31,4 @@ HOST_GITHUB_ID = "194890859"
 HOST_HANDLE = "kart123.san"
 HOST_NAME = "Kartikay"
 GOOGLE_CLIENT_ID = "33531224866-tci0079quk7mfgh7plhtgnpj6lfa96ou.apps.googleusercontent.com"
-GROQ_MODEL = "qwen/qwen3.8-27b"
+GROQ_MODEL = "qwen/qwen3.8-27b,llama-3.3-70b-versatile,llama-3.1-8b-instant"

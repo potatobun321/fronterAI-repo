@@ -32,6 +32,9 @@ export function TasksView() {
   const [updateStatus, setUpdateStatus] = useState('');
   const [deliverableUrl, setDeliverableUrl] = useState('');
   const [deliverableNotes, setDeliverableNotes] = useState('');
+  const [commitLinksText, setCommitLinksText] = useState('');
+  const [reviewFeedback, setReviewFeedback] = useState('');
+  const [reviewSubmitting, setReviewSubmitting] = useState(false);
 
   const loadTasks = async () => {
     try {
@@ -79,8 +82,31 @@ export function TasksView() {
     setUpdateStatus(task.status);
     setDeliverableUrl(task.deliverable_url || '');
     setDeliverableNotes(task.deliverable_notes || '');
+    setCommitLinksText(Array.isArray(task.commit_links) ? task.commit_links.join('\n') : '');
+    setReviewFeedback('');
     setOccError(null);
     setIsUpdateModalOpen(true);
+  };
+
+  const handlePeerReview = async (decision) => {
+    if (!selectedTask?.verification?.ticket_id) return;
+    setReviewSubmitting(true);
+    try {
+      const res = await api.reviewTicket(selectedTask.verification.ticket_id, decision, reviewFeedback.trim());
+      toast.success(
+        decision === 'APPROVED'
+          ? (res.taskCompleted ? '2/2 Verified — Task completed!' : `Verified (${res.approvalsCount}/${res.requiredApprovals})`)
+          : 'Changes requested — returned to In Progress'
+      );
+      setIsUpdateModalOpen(false);
+      setSelectedTask(null);
+      window.dispatchEvent(new CustomEvent('frontier:workspace-updated'));
+      await loadTasks();
+    } catch (err) {
+      toast.error(err.message || 'Verification failed');
+    } finally {
+      setReviewSubmitting(false);
+    }
   };
 
   const handleUpdateTask = async (e) => {
@@ -92,6 +118,7 @@ export function TasksView() {
         status: updateStatus,
         deliverable_url: deliverableUrl.trim(),
         deliverable_notes: deliverableNotes.trim(),
+        commit_links: commitLinksText,
         version: selectedTask.version // OCC version lock check
       });
       setIsUpdateModalOpen(false);
@@ -246,9 +273,46 @@ export function TasksView() {
                         )}
                       </div>
 
-                      {task.deliverable_url && (
-                        <div style={{ marginTop: '8px', paddingTop: '6px', borderTop: '1px solid var(--border-subtle)', display: 'flex', alignItems: 'center', gap: '4px', fontSize: '0.74rem', color: 'var(--google-blue)' }}>
-                          <ExternalLink size={12} /> Deliverable Attached
+                      {task.verification && (
+                        <div style={{ marginTop: '8px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '0.72rem' }}>
+                          <span style={{
+                            padding: '2px 8px',
+                            borderRadius: 'var(--radius-pill)',
+                            background: task.verification.status === 'APPROVED'
+                              ? 'var(--google-green-container)'
+                              : task.verification.status === 'DENIED'
+                                ? 'var(--google-red-container)'
+                                : 'var(--google-purple-container, rgba(168, 199, 250, 0.14))',
+                            color: task.verification.status === 'APPROVED'
+                              ? 'var(--google-green-text)'
+                              : task.verification.status === 'DENIED'
+                                ? 'var(--google-red-text)'
+                                : 'var(--google-purple)'
+                          }}>
+                            {task.verification.status === 'DENIED'
+                              ? 'Changes Requested'
+                              : `${task.verification.approvals_count}/${task.verification.required_approvals} Verified`}
+                          </span>
+                          {task.verification.reviews?.length > 0 && (
+                            <span style={{ color: 'var(--text-muted)' }}>
+                              {task.verification.reviews.length} review{task.verification.reviews.length > 1 ? 's' : ''}
+                            </span>
+                          )}
+                        </div>
+                      )}
+
+                      {(task.deliverable_url || (task.commit_links && task.commit_links.length > 0)) && (
+                        <div style={{ marginTop: '8px', paddingTop: '6px', borderTop: '1px solid var(--border-subtle)', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px', fontSize: '0.72rem', color: 'var(--google-blue)' }}>
+                          {task.deliverable_url && (
+                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                              <ExternalLink size={12} /> Deliverable Attached
+                            </span>
+                          )}
+                          {task.commit_links?.length > 0 && (
+                            <span style={{ padding: '1px 7px', borderRadius: 'var(--radius-pill)', background: 'var(--bg-surface-elevated)', color: 'var(--text-secondary)', fontFamily: 'var(--font-mono)' }}>
+                              {task.commit_links.length} commit{task.commit_links.length > 1 ? 's' : ''}
+                            </span>
+                          )}
                         </div>
                       )}
                     </div>
@@ -393,7 +457,115 @@ export function TasksView() {
               placeholder="Notes on PR merge, testing status, or architecture..."
             />
           </div>
+
+          <div className="form-group">
+            <label>GitHub Commit Links (Optional, one per line)</label>
+            <textarea
+              className="form-textarea"
+              rows={2}
+              value={commitLinksText}
+              onChange={e => setCommitLinksText(e.target.value)}
+              placeholder="https://github.com/org/repo/commit/..."
+              style={{ fontFamily: 'var(--font-mono)', fontSize: '0.78rem' }}
+            />
+            {selectedTask?.commit_links?.length > 0 && (
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginTop: '6px' }}>
+                {selectedTask.commit_links.map((link, idx) => {
+                  const shaMatch = link.match(/\/commit\/([a-fA-F0-9]{7,40})/);
+                  const label = shaMatch ? `Commit ${shaMatch[1].slice(0, 7)} ↗` : `Commit Link ${idx + 1} ↗`;
+                  return (
+                    <a
+                      key={link}
+                      href={link}
+                      target="_blank"
+                      rel="noreferrer"
+                      style={{
+                        fontSize: '0.72rem',
+                        fontFamily: 'var(--font-mono)',
+                        padding: '2px 8px',
+                        borderRadius: 'var(--radius-pill)',
+                        background: 'var(--bg-surface-elevated)',
+                        border: '1px solid var(--border-subtle)',
+                        color: 'var(--google-blue)',
+                        textDecoration: 'none'
+                      }}
+                    >
+                      {label}
+                    </a>
+                  );
+                })}
+              </div>
+            )}
+          </div>
         </form>
+
+        {selectedTask?.verification && (
+          <div style={{ marginTop: '16px', paddingTop: '14px', borderTop: '1px solid var(--border-subtle)', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span style={{ fontWeight: 600, fontSize: '0.84rem' }}>
+                2-Peer Deliverable Verification ({selectedTask.verification.approvals_count}/{selectedTask.verification.required_approvals})
+              </span>
+              <span style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
+                {selectedTask.verification.status}
+              </span>
+            </div>
+
+            {selectedTask.verification.reviews?.length > 0 && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                {selectedTask.verification.reviews.map(rv => (
+                  <div key={rv.id} style={{ padding: '8px 10px', borderRadius: 'var(--radius-sm)', background: 'var(--bg-surface-elevated)', fontSize: '0.78rem' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 600 }}>
+                      <span>@{rv.reviewer_handle || rv.reviewer_name}</span>
+                      <span style={{ color: rv.decision === 'APPROVED' ? 'var(--google-green)' : 'var(--google-red)' }}>
+                        {rv.decision === 'APPROVED' ? 'Verified' : 'Changes Requested'}
+                      </span>
+                    </div>
+                    {rv.feedback && (
+                      <div style={{ color: 'var(--text-secondary)', marginTop: '4px' }}>{rv.feedback}</div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {selectedTask.verification.status === 'PENDING_APPROVAL' &&
+              currentUser &&
+              selectedTask.assignee_id !== currentUser.id &&
+              selectedTask.verification.requester_id !== currentUser.id &&
+              !selectedTask.verification.reviews?.some(r => r.reviewer_id === currentUser.id) && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', padding: '10px', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-default)' }}>
+                <label style={{ fontSize: '0.78rem', fontWeight: 600 }}>Leave Independent Verification Feedback</label>
+                <textarea
+                  className="form-textarea"
+                  rows={2}
+                  value={reviewFeedback}
+                  onChange={e => setReviewFeedback(e.target.value)}
+                  placeholder="Share verification notes, test results, or requested changes..."
+                />
+                <div style={{ display: 'flex', gap: '8px' }}>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    style={{ flex: 1, fontSize: '0.78rem' }}
+                    disabled={reviewSubmitting}
+                    onClick={() => handlePeerReview('APPROVED')}
+                  >
+                    Verify & Approve
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    style={{ flex: 1, fontSize: '0.78rem', color: 'var(--google-red)' }}
+                    disabled={reviewSubmitting}
+                    onClick={() => handlePeerReview('CHANGES_REQUESTED')}
+                  >
+                    Request Changes
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
       </Modal>
 
       <ConfirmModal

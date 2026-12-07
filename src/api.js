@@ -32,8 +32,9 @@ async function request(url, options = {}) {
 }
 
 export const api = {
-  // Auth
+  // Auth & Personal Dashboard
   getCurrentUser: () => request('/api/auth/current'),
+  getPersonalDashboard: () => request('/api/dashboard/personal'),
   loginAs: (payload) => request('/api/auth/login-as', { method: 'POST', body: JSON.stringify(payload) }),
   logout: () => request('/api/auth/logout', { method: 'POST' }),
   applyForAccess: (payload) => request('/api/auth/apply', { method: 'POST', body: JSON.stringify(payload) }),
@@ -89,7 +90,8 @@ export const api = {
   // Governance & Tickets
   getTickets: () => request('/api/tickets'),
   createTicket: (ticket) => request('/api/tickets', { method: 'POST', body: JSON.stringify(ticket) }),
-  signOffTicket: (ticketId) => request(`/api/tickets/${ticketId}/approve`, { method: 'POST' }),
+  signOffTicket: (ticketId, feedback = '') => request(`/api/tickets/${ticketId}/approve`, { method: 'POST', body: JSON.stringify({ feedback }) }),
+  reviewTicket: (ticketId, decision, feedback = '') => request(`/api/tickets/${ticketId}/review`, { method: 'POST', body: JSON.stringify({ decision, feedback }) }),
   denyTicket: (ticketId) => request(`/api/tickets/${ticketId}/deny`, { method: 'POST' }),
 
   // Audit Logs & Disaster Recovery

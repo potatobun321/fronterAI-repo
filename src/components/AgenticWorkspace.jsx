@@ -4,13 +4,14 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import {
   Sparkles, Send, Play, CheckCircle, RotateCcw, Trash2,
-  Video, Kanban, Vote, Users, Shield, ArrowUpRight, Radio, Slash, ChevronDown, ChevronUp
+  Video, Kanban, Vote, Users, Shield, ArrowUpRight, Radio, Slash, ChevronDown, ChevronUp, Activity, X
 } from 'lucide-react';
+import { ChatMarkdown } from './ChatMarkdown';
 
 const WELCOME_MSG = {
   id: 'welcome',
   role: 'model',
-  text: 'Ready to help with sprint status, peer tasklets, 2-man access tickets, and workspace actions.'
+  text: 'Ready to help with sprint status, peer tasklets, 2-peer deliverable verifications, and workspace actions.'
 };
 
 function parseActionFromContent(text) {
@@ -41,7 +42,8 @@ export function AgenticWorkspace({ onOpenClassicView }) {
     voting: null,
     pendingTasklets: [],
     pendingTickets: [],
-    pendingMembers: []
+    pendingMembers: [],
+    recentActivity: []
   });
   const messagesEndRef = useRef(null);
 
@@ -60,15 +62,18 @@ export function AgenticWorkspace({ onOpenClassicView }) {
       let pendingTasklets = [];
       let pendingTickets = [];
       let pendingMembers = [];
+      let recentActivity = [];
       if (currentUser) {
-        const [taskletsRes, ticketsRes, membersPendRes] = await Promise.all([
+        const [taskletsRes, ticketsRes, membersPendRes, personalRes] = await Promise.all([
           api.getTasklets().catch(() => ({ tasklets: [] })),
           api.getTickets().catch(() => ({ tickets: [] })),
-          isHost ? api.getPendingMembers().catch(() => ({ pending: [] })) : Promise.resolve({ pending: [] })
+          isHost ? api.getPendingMembers().catch(() => ({ pending: [] })) : Promise.resolve({ pending: [] }),
+          api.getPersonalDashboard().catch(() => ({ recentActivity: [] }))
         ]);
         pendingTasklets = (taskletsRes?.tasklets || []).filter(t => t.receiver_id === currentUser.id && t.status !== 'DONE');
         pendingTickets = (ticketsRes?.tickets || []).filter(tk => tk.status === 'PENDING_APPROVAL');
         pendingMembers = membersPendRes?.pending || [];
+        recentActivity = personalRes?.recentActivity || [];
       }
 
       setPulse({
@@ -78,7 +83,8 @@ export function AgenticWorkspace({ onOpenClassicView }) {
         voting: votingRes?.session || null,
         pendingTasklets,
         pendingTickets,
-        pendingMembers
+        pendingMembers,
+        recentActivity
       });
     } catch { }
   };
@@ -200,7 +206,7 @@ export function AgenticWorkspace({ onOpenClassicView }) {
     { cmd: '/sprint', label: 'Summarize my sprint', desc: 'Active tasks, deadlines, and blockers', prompt: 'Summarize my active sprint tasks and deadlines', hostOnly: false },
     { cmd: '/tasklet', label: 'Send a peer tasklet', desc: 'Ping a teammate with a quick micro-task', prompt: 'Send a tasklet to @', hostOnly: false },
     { cmd: '/kudos', label: 'Send anonymous feedback', desc: 'Deliver private or kudos feedback', prompt: 'Send anonymous feedback kudos to @', hostOnly: false },
-    { cmd: '/ticket', label: 'Raise 2-man access ticket', desc: 'Request peer-approved elevation', prompt: 'Raise ticket: Temporary D1 migration access', hostOnly: false },
+    { cmd: '/verify', label: 'Check sprint verifications', desc: 'See deliverables awaiting 2-peer sign-off', prompt: 'Which sprint tasks or deliverables need peer verification?', hostOnly: false },
     { cmd: '/allot', label: 'Allot sprint task', desc: 'Create and assign a new task', prompt: 'Create task: ', hostOnly: true },
     { cmd: '/vote', label: 'Host peer review vote', desc: 'Launch an anonymous ballot round', prompt: 'Launch a peer performance voting session', hostOnly: true },
     { cmd: '/sync', label: 'Schedule team sync', desc: 'Create a calendar event & slot', prompt: 'Schedule meeting: Sprint Alignment Sync', hostOnly: true }
@@ -212,7 +218,7 @@ export function AgenticWorkspace({ onOpenClassicView }) {
     { title: 'Team Roster', desc: 'See who is on backend, frontend, and lead tracks', prompt: 'Who is on the team and what are their roles?' },
     isHost
       ? { title: 'Allot Task', desc: 'Create and assign a sprint deliverable', prompt: 'Create task: ' }
-      : { title: '2-Man Ticket', desc: 'Raise a peer-approved access request', prompt: 'Raise ticket: Temporary D1 migration access' }
+      : { title: 'Sprint Verifier', desc: 'Check deliverables waiting for 2-peer sign-off', prompt: 'Which sprint tasks or deliverables need peer verification?' }
   ];
 
   const isFreshWelcome = messages.length === 1 && messages[0].id === 'welcome';
@@ -381,9 +387,11 @@ export function AgenticWorkspace({ onOpenClassicView }) {
                 key={msg.id}
                 className={`chat-bubble ${msg.role === 'user' ? 'chat-bubble-user' : 'chat-bubble-model'}`}
               >
-                <div style={{ whiteSpace: 'pre-wrap' }}>
-                  {msg.text.replace(/```action[\s\S]*?```/g, '').trim()}
-                </div>
+                {msg.role === 'model' ? (
+                  <ChatMarkdown text={msg.text} />
+                ) : (
+                  <div style={{ whiteSpace: 'pre-wrap' }}>{msg.text}</div>
+                )}
 
                 {msg.action && (
                   <div className="action-card">
@@ -487,8 +495,19 @@ export function AgenticWorkspace({ onOpenClassicView }) {
         </form>
       </div>
 
-      {/* Right: Live Workspace Pulse Rail (stacks cleanly when toggled on mobile) */}
+      {/* Right: Live Workspace Pulse Rail (Bottom Sheet on Mobile) */}
+      {showMobilePulse && (
+        <div className="mobile-pulse-backdrop" onClick={() => setShowMobilePulse(false)} />
+      )}
       <div className={`agentic-pulse-rail ${showMobilePulse ? 'mobile-expanded' : ''}`}>
+        {showMobilePulse && (
+          <div className="mobile-pulse-sheet-header">
+            <span style={{ fontWeight: 600, fontSize: '0.88rem' }}>Workspace Pulse</span>
+            <button type="button" className="btn-icon" onClick={() => setShowMobilePulse(false)} title="Close">
+              <X size={15} />
+            </button>
+          </div>
+        )}
         {isHost && pulse.pendingMembers.length > 0 && (
           <div className="card" style={{ border: '1px solid var(--google-amber)', padding: '14px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
@@ -582,17 +601,85 @@ export function AgenticWorkspace({ onOpenClassicView }) {
         <div className="card" style={{ padding: '14px' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
             <span style={{ fontWeight: 600, fontSize: '0.84rem', display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <Shield size={15} style={{ color: 'var(--google-amber)' }} /> 2-Man Governance ({pulse.pendingTickets.length})
+              <Shield size={15} style={{ color: 'var(--google-amber)' }} /> Sprint Verifier ({pulse.pendingTickets.length})
             </span>
-            <button className="btn-icon" style={{ width: '28px', height: '28px' }} onClick={() => onOpenClassicView('settings')} title="Open Governance">
+            <button className="btn-icon" style={{ width: '28px', height: '28px' }} onClick={() => onOpenClassicView('settings')} title="Open Sprint Verifier">
               <ArrowUpRight size={13} />
             </button>
           </div>
-          <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
-            {pulse.pendingTickets.length > 0
-              ? `${pulse.pendingTickets.length} ticket(s) awaiting peer sign-off.`
-              : 'No pending governance tickets.'}
+          {pulse.pendingTickets.length > 0 ? (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '6px' }}>
+              {pulse.pendingTickets.slice(0, 2).map(tk => (
+                <div key={tk.id} style={{ padding: '8px 10px', borderRadius: 'var(--radius-sm)', background: 'var(--bg-surface-elevated)', fontSize: '0.76rem' }}>
+                  <div style={{ fontWeight: 600, marginBottom: '2px' }}>{tk.title}</div>
+                  <div style={{ color: 'var(--text-muted)', fontSize: '0.7rem', marginBottom: '6px' }}>
+                    {tk.requester_name} · {tk.scope === 'SPRINT_VERIFY' ? `${tk.approvals_count || 0}/${tk.required_approvals || 2} verified` : `${tk.scope} · ${tk.duration_minutes}m`}
+                  </div>
+                  {currentUser && tk.requester_id !== currentUser.id && tk.task_assignee_id !== currentUser.id &&
+                    !(tk.reviews || []).some(r => r.reviewer_id === currentUser.id) && (
+                    <div style={{ display: 'flex', gap: '6px' }}>
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        style={{ flex: 1, padding: '4px 8px', fontSize: '0.72rem' }}
+                        onClick={async () => {
+                          try {
+                            const res = await api.reviewTicket(tk.id, 'APPROVED', 'Verified from Command Pulse');
+                            toast.success(res.taskCompleted ? `Verified & completed task!` : `Verified ticket #${tk.id}`);
+                            window.dispatchEvent(new CustomEvent('frontier:workspace-updated'));
+                          } catch (err) { toast.error(err.message); }
+                        }}
+                      >
+                        {tk.scope === 'SPRINT_VERIFY' ? 'Verify' : 'Approve'}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        style={{ flex: 1, padding: '4px 8px', fontSize: '0.72rem' }}
+                        onClick={async () => {
+                          try {
+                            if (tk.scope === 'SPRINT_VERIFY') {
+                              await api.reviewTicket(tk.id, 'CHANGES_REQUESTED', 'Changes requested from Command Pulse');
+                            } else {
+                              await api.denyTicket(tk.id);
+                            }
+                            toast.info(`Updated ticket #${tk.id}`);
+                            window.dispatchEvent(new CustomEvent('frontier:workspace-updated'));
+                          } catch (err) { toast.error(err.message); }
+                        }}
+                      >
+                        {tk.scope === 'SPRINT_VERIFY' ? 'Changes' : 'Deny'}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+              No deliverables awaiting peer verification.
+            </div>
+          )}
+        </div>
+
+        <div className="card" style={{ padding: '14px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+            <span style={{ fontWeight: 600, fontSize: '0.84rem', display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <Activity size={15} style={{ color: 'var(--google-blue)' }} /> Recent Activity
+            </span>
           </div>
+          {pulse.recentActivity.length > 0 ? (
+            <div className="pulse-activity-list">
+              {pulse.recentActivity.slice(0, 5).map(ev => (
+                <div key={ev.id} className="pulse-activity-item">
+                  <span className="pulse-activity-action">{ev.action}</span>
+                  <span className="pulse-activity-meta">@{ev.actor_handle}</span>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>No recent events logged.</div>
+          )}
         </div>
       </div>
     </div>

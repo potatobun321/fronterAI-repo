@@ -4,6 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { Modal } from './Modal';
 import { Video, Calendar, Plus, ExternalLink, Radio, Trash2, Square, Pencil } from 'lucide-react';
+import { formatISTDateTime } from '../utils/time';
 
 export function CallRoomView() {
   const { isHost } = useAuth();
@@ -187,7 +188,7 @@ export function CallRoomView() {
 
                   <div style={{ fontWeight: 600, fontSize: '0.96rem' }}>{slot.slot_name}</div>
                   <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-                    Last used: {slot.last_used_at ? new Date(slot.last_used_at).toLocaleDateString() : 'Available'}
+                    Last used: {slot.last_used_at ? formatISTDateTime(slot.last_used_at) : 'Available'}
                   </div>
 
                   <a
