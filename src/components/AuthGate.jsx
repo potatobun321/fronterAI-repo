@@ -4,7 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { User, Send, Clock, CheckCircle, XCircle, Sun, Moon, ShieldCheck } from 'lucide-react';
 
-export function AuthGate({ onBackToHome }) {
+export function AuthGate() {
   const { members, theme, toggleTheme, loginAs, authBanner } = useAuth();
   const toast = useToast();
   const [tab, setTab] = useState('apply'); // 'apply' | 'status'
@@ -68,11 +68,6 @@ export function AuthGate({ onBackToHome }) {
       background: 'radial-gradient(700px 340px at 50% 0%, rgba(138, 180, 248, 0.08), transparent 70%), var(--bg-canvas)'
     }}>
       <div style={{ position: 'fixed', top: '16px', right: '16px', display: 'flex', gap: '8px', alignItems: 'center' }}>
-        {onBackToHome && (
-          <button type="button" className="btn btn-secondary" style={{ padding: '6px 12px', fontSize: '0.78rem' }} onClick={onBackToHome}>
-            ← Frontier AI
-          </button>
-        )}
         <button className="btn-icon" onClick={toggleTheme} title="Toggle theme">
           {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
         </button>

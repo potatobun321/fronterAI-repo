@@ -94,7 +94,7 @@ export function AgenticWorkspace({ onOpenClassicView }) {
     const onUpdate = () => loadPulse();
     window.addEventListener('frontier:workspace-updated', onUpdate);
     return () => window.removeEventListener('frontier:workspace-updated', onUpdate);
-  }, [currentUser?.id]);
+  }, [currentUser?.id, isHost]);
 
   useEffect(() => {
     if (!currentUser) {

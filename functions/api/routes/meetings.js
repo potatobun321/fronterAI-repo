@@ -1,5 +1,6 @@
 import { jsonResponse } from '../lib/http.js';
 import { getAuthMember, isHostMember } from '../lib/auth.js';
+import { filterAndMaskEvents } from '../lib/calendar.js';
 import { logAudit } from '../lib/audit.js';
 
 export async function handleMeetingRoutes(ctx) {
@@ -78,7 +79,6 @@ export async function handleMeetingRoutes(ctx) {
     const member = await getAuthMember(request, env);
     if (!member) return jsonResponse({ error: 'Authentication required' }, 401);
 
-    const memberId = url.searchParams.get('member_id');
     const res = await env.DB.prepare(`
       SELECT c.*, m.name as assignee_name, m.handle as creator_handle, s.slot_name, s.slot_code
       FROM calendar_events c
@@ -87,30 +87,7 @@ export async function handleMeetingRoutes(ctx) {
       ORDER BY c.event_date ASC, c.id ASC
     `).all();
 
-    let events = (res.results || []).map(ev => {
-      const hasMeet = !!(ev.meeting_link);
-      return {
-        ...ev,
-        meeting_link: hasMeet ? `/api/meetings/join/${ev.id}` : null,
-        join_url: hasMeet ? `/api/meetings/join/${ev.id}` : null
-      };
-    });
-
-    if (memberId) {
-      const mId = parseInt(memberId, 10);
-      const targetMember = await env.DB.prepare('SELECT * FROM members WHERE id = ?').bind(mId).first();
-      if (targetMember) {
-        events = events.filter(ev => {
-          if (targetMember.is_host === 1) return true;
-          if (ev.target_audience === 'ALL') return true;
-          if (ev.target_audience === 'BACKEND' && targetMember.team_track === 'backend') return true;
-          if (ev.target_audience === 'FRONTEND' && targetMember.team_track === 'frontend') return true;
-          if (ev.assignee_id && ev.assignee_id === targetMember.id) return true;
-          return false;
-        });
-      }
-    }
-
+    const events = filterAndMaskEvents(res.results || [], member);
     return jsonResponse({ events });
   }
 

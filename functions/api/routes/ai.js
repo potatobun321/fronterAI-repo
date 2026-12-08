@@ -468,6 +468,17 @@ When performing or preparing an operational action, output a concise friendly su
       const newStatus = (payload.status || '').toUpperCase();
       if (!allowed.includes(newStatus)) return jsonResponse({ error: 'Invalid status.' }, 400);
 
+      if (newStatus === 'COMPLETED' && !isHostMember(member)) {
+        const verifiedTicket = await env.DB.prepare(
+          "SELECT id FROM access_tickets WHERE task_id = ? AND scope = 'SPRINT_VERIFY' AND status = 'APPROVED' ORDER BY id DESC LIMIT 1"
+        ).bind(taskId).first();
+        if (!verifiedTicket) {
+          return jsonResponse({
+            error: '2-Peer Verification Required: Submit task to REVIEW and obtain peer verifications before completing.'
+          }, 403);
+        }
+      }
+
       await env.DB.prepare("UPDATE tasks SET status = ?, deliverable_url = COALESCE(?, deliverable_url), updated_at = datetime('now') WHERE id = ?")
         .bind(newStatus, payload.deliverable_url || null, taskId).run();
       await logAudit(env, member.handle || member.name, 'AI_ACTION_UPDATE_TASK', `task_${taskId}`, `Updated status to ${newStatus}`, 'SUCCESS');
@@ -479,7 +490,7 @@ When performing or preparing an operational action, output a concise friendly su
       const title = (payload.title || 'Sprint Alignment Sync').trim();
       const eventDate = payload.event_date || new Date(Date.now() + 86400000 + 19800000).toISOString().split('T')[0];
       const timeLabel = payload.time_label || '11:00 AM IST';
-      const targetAudience = payload.target_audience || 'all';
+      const targetAudience = String(payload.target_audience || 'ALL').trim().toUpperCase();
       const eventType = payload.event_type || 'SYNC';
 
       const ins = await env.DB.prepare(
