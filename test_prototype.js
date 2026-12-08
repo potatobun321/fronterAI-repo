@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -647,6 +648,98 @@ async function runTests() {
     const tkWithCommits = (ticketsAfterCommit.tickets || []).find(tk => tk.task_id === commitTaskId);
     assert(Array.isArray(tkWithCommits?.task_commit_links) && tkWithCommits.task_commit_links[0] === goodCommitUrl, 'Expected parsed task_commit_links on ticket');
     console.log(`[PASS] 23. Optional GitHub Commit Links (HTTPS validation + task & ticket serialization) verified.`);
+
+    // 24. P0 Private Read Hardening: /api/calendar ignores ?member_id=, /api/dashboard/stats filters events, /api/members 401 on non-localhost
+    await testFetch(`${base}/api/auth/login-as`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ member_id: host.id })
+    });
+    const frontendEvRes = await testFetch(`${base}/api/calendar`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        title: 'Frontend Private UI Sync',
+        event_type: 'MEETING',
+        event_date: '2026-12-15',
+        target_audience: 'FRONTEND',
+        meeting_slot_id: 1
+      })
+    });
+    assert(frontendEvRes.status === 201, `Expected 201 for FRONTEND event create, got ${frontendEvRes.status}`);
+
+    await testFetch(`${base}/api/auth/login-as`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ member_id: devId })
+    });
+    const spoofedCalRes = await testFetch(`${base}/api/calendar?member_id=${host.id}`);
+    assert(spoofedCalRes.status === 200, `Expected 200 for /api/calendar, got ${spoofedCalRes.status}`);
+    const spoofedCalData = await spoofedCalRes.json();
+    assert(
+      !(spoofedCalData.events || []).some(e => e.title === 'Frontend Private UI Sync'),
+      'Security Failure: /api/calendar leaked FRONTEND-only event via ?member_id= spoof!'
+    );
+
+    const devStatsRes = await testFetch(`${base}/api/dashboard/stats`);
+    assert(devStatsRes.status === 200, `Expected 200 for /api/dashboard/stats, got ${devStatsRes.status}`);
+    const devStatsData = await devStatsRes.json();
+    assert(
+      !(devStatsData.events || []).some(e => e.title === 'Frontend Private UI Sync'),
+      'Security Failure: /api/dashboard/stats leaked FRONTEND-only event!'
+    );
+
+    const nonLocalMembersStatus = await new Promise((resolve, reject) => {
+      const req = http.request({
+        hostname: '127.0.0.1',
+        port,
+        path: '/api/members',
+        method: 'GET',
+        headers: { Host: 'xenon.example.com' }
+      }, res => {
+        res.resume();
+        resolve(res.statusCode);
+      });
+      req.on('error', reject);
+      req.end();
+    });
+    assert(nonLocalMembersStatus === 401, `Expected 401 for unauthenticated /api/members on non-localhost Host, got ${nonLocalMembersStatus}`);
+    console.log(`[PASS] 24. P0 Private Read Hardening: /api/calendar ignores ?member_id=, /api/dashboard/stats filters events, /api/members returns 401 on non-localhost.`);
+
+    // 25. AI UPDATE_TASK_STATUS 2-Peer Verification Guard & AI SCHEDULE_MEETING case-normalization
+    const aiBypassComplete = await testFetch(`${base}/api/ai/execute`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'UPDATE_TASK_STATUS', payload: { task_id: commitTaskId, status: 'COMPLETED' } })
+    });
+    assert(aiBypassComplete.status === 403, `Expected 403 for AI UPDATE_TASK_STATUS COMPLETED without 2-peer verification, got ${aiBypassComplete.status}`);
+
+    await testFetch(`${base}/api/auth/login-as`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ member_id: host.id })
+    });
+    const aiSchedRes = await testFetch(`${base}/api/ai/execute`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'SCHEDULE_MEETING',
+        payload: { title: 'AI Normalized All-Hands', event_date: '2026-12-16', time_label: '5:00 PM IST', target_audience: 'all' }
+      })
+    });
+    assert(aiSchedRes.status === 200, `Expected 200 for AI SCHEDULE_MEETING, got ${aiSchedRes.status}`);
+
+    await testFetch(`${base}/api/auth/login-as`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ member_id: devId })
+    });
+    const devCalAfterAi = await (await testFetch(`${base}/api/calendar`)).json();
+    assert(
+      (devCalAfterAi.events || []).some(e => e.title === 'AI Normalized All-Hands'),
+      'Expected AI SCHEDULE_MEETING with target_audience="all" to be visible to non-host member'
+    );
+    console.log(`[PASS] 25. AI UPDATE_TASK_STATUS 2-Peer Verification Guard (403) & AI SCHEDULE_MEETING target_audience normalization verified.`);
 
     console.log('\n🎉 ALL CLOUDFLARE WORKER + D1 VERIFICATION CHECKS PASSED!');
   } catch (err) {

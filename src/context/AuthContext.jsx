@@ -20,20 +20,7 @@ export function AuthProvider({ children }) {
     setTheme(prev => prev === 'dark' ? 'light' : 'dark');
   };
 
-  const refreshUser = async () => {
-    try {
-      const res = await api.getCurrentUser();
-      if (res && res.authenticated && res.user) {
-        setCurrentUser(res.user);
-      } else {
-        setCurrentUser(null);
-      }
-    } catch (e) {
-      setCurrentUser(null);
-    } finally {
-      setLoading(false);
-    }
-  };
+  const isLocalhost = typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
 
   const loadMembers = async () => {
     try {
@@ -41,6 +28,32 @@ export function AuthProvider({ children }) {
       if (res && res.members) setMembers(res.members);
     } catch (e) {
       console.warn('Failed to load members:', e);
+    }
+  };
+
+  const refreshUser = async () => {
+    try {
+      const res = await api.getCurrentUser();
+      if (res && res.authenticated && res.user) {
+        setCurrentUser(res.user);
+        await loadMembers();
+      } else {
+        setCurrentUser(null);
+        if (isLocalhost) {
+          await loadMembers();
+        } else {
+          setMembers([]);
+        }
+      }
+    } catch (e) {
+      setCurrentUser(null);
+      if (isLocalhost) {
+        await loadMembers();
+      } else {
+        setMembers([]);
+      }
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -91,7 +104,6 @@ export function AuthProvider({ children }) {
     }
 
     refreshUser();
-    loadMembers();
   }, []);
 
   const loginAs = async (identifier) => {
@@ -121,6 +133,9 @@ export function AuthProvider({ children }) {
       await api.logout();
     } catch (_) {}
     setCurrentUser(null);
+    if (!isLocalhost) {
+      setMembers([]);
+    }
   };
 
   const isHost = Boolean(currentUser && Number(currentUser.is_host) === 1);
