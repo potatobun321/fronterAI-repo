@@ -5,6 +5,7 @@ import { useToast } from '../context/ToastContext';
 import { Modal } from './Modal';
 import { Shield, FileText, Download, Check, X, Search, Plus } from 'lucide-react';
 import { formatISTTime } from '../utils/time';
+import { normalizeExternalUrl } from '../utils/url';
 
 export function SettingsView() {
   const { currentUser, isHost } = useAuth();
@@ -68,10 +69,20 @@ export function SettingsView() {
         toast.error('Please select a sprint task to submit for verification.');
         return;
       }
+      const trimmedDeliverable = deliverableUrl.trim();
+      let nextDeliverable = task.deliverable_url || '';
+      if (trimmedDeliverable) {
+        const normalized = normalizeExternalUrl(trimmedDeliverable);
+        if (!normalized) {
+          toast.error('Deliverable link must be a valid http:// or https:// URL');
+          return;
+        }
+        nextDeliverable = normalized;
+      }
       try {
         await api.updateTask(task.id, {
           status: 'REVIEW',
-          deliverable_url: deliverableUrl.trim() || task.deliverable_url || '',
+          deliverable_url: nextDeliverable,
           deliverable_notes: deliverableNotes.trim() || task.deliverable_notes || '',
           commit_links: commitLinksText.trim() ? commitLinksText : undefined,
           version: task.version
@@ -214,39 +225,50 @@ export function SettingsView() {
                           : `Scope: ${ticket.scope}`} • Submitter: @{ticket.requester_handle || ticket.requester_name || ticket.requester_id} • Status: {ticket.status}
                       </div>
                       {ticket.reason && <div style={{ fontSize: '0.76rem', color: 'var(--text-secondary)', marginTop: '4px' }}>"{ticket.reason}"</div>}
-                      {(ticket.task_deliverable_url || ticket.task_commit_links?.length > 0) && (
-                        <div style={{ marginTop: '4px', fontSize: '0.74rem', display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
-                          {ticket.task_deliverable_url && (
-                            <a href={ticket.task_deliverable_url} target="_blank" rel="noreferrer" style={{ color: 'var(--google-blue)' }}>
-                              View Deliverable Link ↗
-                            </a>
-                          )}
-                          {(ticket.task_commit_links || []).map((link, idx) => {
-                            const shaMatch = link.match(/\/commit\/([a-fA-F0-9]{7,40})/);
-                            const label = shaMatch ? `Commit ${shaMatch[1].slice(0, 7)} ↗` : `Commit ${idx + 1} ↗`;
-                            return (
-                              <a
-                                key={link}
-                                href={link}
-                                target="_blank"
-                                rel="noreferrer"
-                                style={{
-                                  fontFamily: 'var(--font-mono)',
-                                  fontSize: '0.7rem',
-                                  padding: '1px 7px',
-                                  borderRadius: 'var(--radius-pill)',
-                                  background: 'var(--bg-surface)',
-                                  border: '1px solid var(--border-subtle)',
-                                  color: 'var(--google-blue)',
-                                  textDecoration: 'none'
-                                }}
-                              >
-                                {label}
-                              </a>
-                            );
-                          })}
-                        </div>
-                      )}
+                      {(ticket.task_deliverable_url || ticket.task_commit_links?.length > 0) && (() => {
+                        const safeDeliverable = normalizeExternalUrl(ticket.task_deliverable_url);
+                        return (
+                          <div style={{ marginTop: '4px', fontSize: '0.74rem', display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
+                            {ticket.task_deliverable_url && (
+                              safeDeliverable ? (
+                                <a href={safeDeliverable} target="_blank" rel="noreferrer" style={{ color: 'var(--google-blue)' }}>
+                                  View Deliverable Link ↗
+                                </a>
+                              ) : (
+                                <span style={{ color: 'var(--text-muted)' }}>
+                                  Deliverable: {ticket.task_deliverable_url}
+                                </span>
+                              )
+                            )}
+                            {(ticket.task_commit_links || []).map((link, idx) => {
+                              const safeCommitUrl = normalizeExternalUrl(link);
+                              if (!safeCommitUrl) return null;
+                              const shaMatch = safeCommitUrl.match(/\/commit\/([a-fA-F0-9]{7,40})/);
+                              const label = shaMatch ? `Commit ${shaMatch[1].slice(0, 7)} ↗` : `Commit ${idx + 1} ↗`;
+                              return (
+                                <a
+                                  key={safeCommitUrl}
+                                  href={safeCommitUrl}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  style={{
+                                    fontFamily: 'var(--font-mono)',
+                                    fontSize: '0.7rem',
+                                    padding: '1px 7px',
+                                    borderRadius: 'var(--radius-pill)',
+                                    background: 'var(--bg-surface)',
+                                    border: '1px solid var(--border-subtle)',
+                                    color: 'var(--google-blue)',
+                                    textDecoration: 'none'
+                                  }}
+                                >
+                                  {label}
+                                </a>
+                              );
+                            })}
+                          </div>
+                        );
+                      })()}
                       {ticket.reviews?.length > 0 && (
                         <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)', marginTop: '4px' }}>
                           {ticket.reviews.map(r => `@${r.reviewer_handle || r.reviewer_name}: ${r.decision}${r.feedback ? ` ("${r.feedback}")` : ''}`).join(' · ')}
