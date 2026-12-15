@@ -14,7 +14,7 @@
 | `node --test tests/p0_privacy.test.mjs` | **PASS** (5/5) | Executed Worker `onRequest` against in-memory `node:sqlite` D1 shim with synthetic accounts. |
 | `npm run lint:syntax` | **PASS** (21 files) | Verified syntax across `worker.js`, `test_prototype.js`, `functions/`, and `scripts/`. |
 | `npm run build` | **PASS** | Vite production bundle built cleanly (`dist/`). |
-| `npm test` (`node test_prototype.js`) | **BLOCKED locally** | `workerd.exe` exited with `3221225781` (`0xC0000135`) on Windows due to missing `vcruntime140.dll` / `msvcp140.dll`; must be verified in CI (`ubuntu-latest`) or on a host with VC++ Redistributable. |
+| `npm test` (`node test_prototype.js`) | **PASS** (24/24 checks) | Executed full suite against local `wrangler dev` (`workerd 2026-11-27`) + D1 after installing VC++ Redistributable (`vcruntime140.dll`, `msvcp140.dll`) and setting `waitForWorker(timeoutMs = 90000)`. |
 
 ## Test Case Matrix (`tests/p0_privacy.test.mjs`)
 
@@ -41,4 +41,4 @@
 - **What they prove:** Against an isolated in-memory `node:sqlite` database running the Worker `onRequest` router, private endpoints reject unauthenticated callers, enforce participant vs. host boundaries on the tested routes, omit `sender_id` and mask direct sender name/handle in recipient JSON responses for anonymous tasklets/feedback, preserve the sender's own view and host tasklet management, and ignore query parameters (`member_id`, `sender_id`, `receiver_id`) on `GET /api/tasklets`.
 - **What they do NOT prove:**
   - **Not a proof of anonymity:** This change reduces direct sender identity exposure in the recipient API response, but the database `tasklets.sender_id` column, host/DR exports, browser access to the host account, message wording, timestamps, and metadata can still identify a sender.
-  - **Runtime & deployment parity:** Local `workerd.exe` / Wrangler execution (`npm test`) could not run on this Windows host due to missing VC++ runtime DLLs, and live production Cloudflare Worker/D1/Google OAuth settings were not tested.
+  - **Runtime & deployment parity:** Local `wrangler dev` / `workerd` + D1 execution passed all 24 checks in `test_prototype.js` (`npm test`), and live production Cloudflare Worker/D1/Google OAuth settings were not tested.
