@@ -23,7 +23,7 @@ export async function handleTaskletRoutes(ctx) {
     `;
     const params = [memberId, memberId];
     if (filterType) {
-      query += ' AND (t.type = ? OR (t.type IS NULL AND ? = "TASKLET"))';
+      query += " AND (t.type = ? OR (t.type IS NULL AND ? = 'TASKLET'))";
       params.push(filterType, filterType);
     }
     query += ' ORDER BY t.id DESC';
@@ -32,8 +32,9 @@ export async function handleTaskletRoutes(ctx) {
 
     const items = (res.results || []).map(item => {
       if (item.is_anonymous && item.receiver_id === memberId && item.sender_id !== memberId) {
+        const { sender_id, ...safeItem } = item;
         return {
-          ...item,
+          ...safeItem,
           sender_name: 'Anonymous Teammate',
           sender_handle: 'anonymous'
         };

@@ -57,15 +57,17 @@ async function runTests() {
     console.log(`🧪 Starting Frontier AI Cloudflare Worker + D1 Verification (port ${port})...\n`);
     await waitForWorker();
 
-    // 1. Public Members & Sanitization
+    // 1. Localhost Dev Quick-Login Members Roster & PII Sanitization
     const mRes = await testFetch(`${base}/api/members`);
     const mData = await mRes.json();
     assert(mRes.status === 200 && Array.isArray(mData.members), 'Expected /api/members to return members array');
     const host = mData.members.find(m => m.is_host === 1);
     assert(host, 'Expected seeded Host member');
-    const hasLeakedNumericId = mData.members.some(m => m.github_numeric_id !== undefined);
-    assert(!hasLeakedNumericId, 'Security Failure: /api/members leaked github_numeric_id to anonymous caller!');
-    console.log(`[PASS] 1. Verified Members & Sanitization: Host ${host.name} (@${host.handle}), zero leaked IDs.`);
+    const hasLeakedPii = mData.members.some(m =>
+      m.github_numeric_id !== undefined || m.email !== undefined || m.google_sub !== undefined
+    );
+    assert(!hasLeakedPii, 'Security Failure: /api/members leaked github_numeric_id, email, or google_sub to anonymous caller!');
+    console.log(`[PASS] 1. Verified Members & Sanitization: Host ${host.name} (@${host.handle}), zero leaked PII.`);
 
     // 2. Hard Allowlist
     const badLogin = await testFetch(`${base}/api/auth/login-as`, {
@@ -429,12 +431,29 @@ async function runTests() {
     assert(afterDelData.history.length === 0, 'Expected history to be empty after delete');
     console.log(`[PASS] 15. Voting Finality (410 on reopen), Compact History Row, & Delete verified.`);
 
-    // 16. Unauthenticated Read Guards (401)
-    for (const ep of ['/api/tasklets', '/api/tasks', '/api/calendar', '/api/meetings/slots', '/api/tickets', '/api/voting/current', '/api/dashboard/stats']) {
+    // 16. Unauthenticated Read Guards (401 / 403) with Payload Checks
+    for (const ep of [
+      '/api/tasklets',
+      '/api/tasks',
+      '/api/calendar',
+      '/api/calendar/events',
+      '/api/meetings/slots',
+      '/api/tickets',
+      '/api/voting/current',
+      '/api/dashboard/stats',
+      '/api/dashboard/personal',
+      '/api/ai/threads'
+    ]) {
       const unauthRes = await fetch(`${base}${ep}`);
       assert(unauthRes.status === 401, `Expected 401 for unauthenticated ${ep}, got ${unauthRes.status}`);
+      const unauthBody = await unauthRes.json();
+      assert(unauthBody.error && !unauthBody.tasks && !unauthBody.tasklets && !unauthBody.events && !unauthBody.slots, `Unexpected payload on 401 for ${ep}`);
     }
-    console.log(`[PASS] 16. Unauthenticated Read Guards: All protected GET endpoints return 401.`);
+    for (const hostEp of ['/api/members/pending', '/api/audit', '/api/audit/verify']) {
+      const unauthHostRes = await fetch(`${base}${hostEp}`);
+      assert(unauthHostRes.status === 403, `Expected 403 for unauthenticated ${hostEp}, got ${unauthHostRes.status}`);
+    }
+    console.log(`[PASS] 16. Unauthenticated Read Guards: All protected GET endpoints return 401/403 with zero data.`);
 
     // 17. Tasklet PATCH Ownership Guard (403)
     const hostSelfTl = await testFetch(`${base}/api/tasklets`, {
@@ -647,6 +666,56 @@ async function runTests() {
     const tkWithCommits = (ticketsAfterCommit.tickets || []).find(tk => tk.task_id === commitTaskId);
     assert(Array.isArray(tkWithCommits?.task_commit_links) && tkWithCommits.task_commit_links[0] === goodCommitUrl, 'Expected parsed task_commit_links on ticket');
     console.log(`[PASS] 23. Optional GitHub Commit Links (HTTPS validation + task & ticket serialization) verified.`);
+
+    // 24. Anonymous Feedback Identity Reduction & Parameter Tampering Isolation
+    await testFetch(`${base}/api/auth/login-as`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ member_id: devId })
+    });
+    const anonFeedbackRes = await testFetch(`${base}/api/tasklets`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        receiver_id: peer2Id,
+        title: 'Sprint Retro Anonymous Feedback',
+        description: 'Synthetic feedback for identity-exposure check',
+        type: 'FEEDBACK',
+        category: 'CONSTRUCTIVE',
+        is_anonymous: true
+      })
+    });
+    const anonFeedbackData = await anonFeedbackRes.json();
+    const anonFeedbackId = anonFeedbackData.id;
+    assert(anonFeedbackRes.status === 201 && anonFeedbackId, 'Expected anonymous feedback creation to succeed');
+
+    // Sender (devId) retains own sender view
+    const senderView = await (await testFetch(`${base}/api/tasklets?type=FEEDBACK`)).json();
+    const senderItem = (senderView.tasklets || []).find(t => t.id === anonFeedbackId);
+    assert(senderItem && senderItem.sender_id === devId && senderItem.sender_handle === 'test_dev', 'Expected sender to retain own view');
+
+    // Recipient (peer2Id) receives masked sender fields and NO sender_id
+    await testFetch(`${base}/api/auth/login-as`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ member_id: peer2Id })
+    });
+    const recipientView = await (await testFetch(`${base}/api/tasklets?type=FEEDBACK`)).json();
+    const recipientItem = (recipientView.tasklets || []).find(t => t.id === anonFeedbackId);
+    assert(recipientItem, 'Expected recipient to see anonymous feedback');
+    assert(!Object.hasOwn(recipientItem, 'sender_id') && recipientItem.sender_id === undefined, 'Security Failure: anonymous feedback exposed sender_id to recipient');
+    assert(recipientItem.sender_name === 'Anonymous Teammate' && recipientItem.sender_handle === 'anonymous', 'Expected masked sender_name and sender_handle');
+
+    // Third party / Host cannot read A->B tasklets by passing query parameters
+    await testFetch(`${base}/api/auth/login-as`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ member_id: host.id })
+    });
+    const tamperRes = await testFetch(`${base}/api/tasklets?member_id=${peer2Id}&sender_id=${devId}&receiver_id=${peer2Id}`);
+    const tamperData = await tamperRes.json();
+    assert(tamperRes.status === 200 && !(tamperData.tasklets || []).some(t => t.id === anonFeedbackId), 'Security Failure: query param allowed reading another member tasklets');
+    console.log(`[PASS] 24. Anonymous Feedback Identity Reduction & Tasklet Query-Param Isolation verified.`);
 
     console.log('\n🎉 ALL CLOUDFLARE WORKER + D1 VERIFICATION CHECKS PASSED!');
   } catch (err) {
