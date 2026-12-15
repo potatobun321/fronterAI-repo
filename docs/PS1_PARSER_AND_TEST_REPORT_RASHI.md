@@ -83,7 +83,7 @@ Output from `parsePlan(markdown)`:
 | `node --test tests/ps1_plan_and_review.test.mjs` | **PASS** (7/7) | Tests synthetic 10-card Week 1 & Week 2/3 blocks, fence edge cases, duplicate JSON keys, bad dates, schema/task validation, `resolvePlanIdentities`, and existing API review/bypass guards (`node:sqlite` D1 shim). |
 | `npm run lint:syntax` | **PASS** (22 files) | Includes `functions/api/lib/planParser.js`. |
 | `npm run build` | **PASS** | Vite production bundle built cleanly. |
-| `npm test` (`node test_prototype.js`) | **BLOCKED locally** | `workerd.exe` failed with `3221225781` on Windows (missing `vcruntime140.dll` / `msvcp140.dll`). |
+| `npm test` (`node test_prototype.js`) | **PASS** (23/23 checks) | Executed full baseline suite against local `wrangler dev` (`workerd 2026-11-27`) + D1 after installing VC++ Redistributable (`vcruntime140.dll`, `msvcp140.dll`) and setting `waitForWorker(timeoutMs = 90000)`. |
 
 ## PS1 Acceptance Matrix
 
