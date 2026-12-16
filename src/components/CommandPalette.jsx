@@ -9,7 +9,7 @@ export function CommandPalette({ isOpen, onClose, onNavigate, onToggleTheme, onT
   const inputRef = useRef(null);
 
   const items = [
-    { id: 'nav-command', label: 'Go to Command Workspace', hint: 'AI & Live Pulse', icon: Sparkles, run: () => onNavigate('command') },
+    { id: 'nav-command', label: 'Go to Oracle Chat', hint: 'AI & Live Pulse', icon: Sparkles, run: () => onNavigate('command') },
     { id: 'nav-tasks', label: 'Go to Sprint Tasks', hint: 'Kanban Board', icon: Kanban, run: () => onNavigate('tasks') },
     { id: 'nav-callroom', label: 'Go to Call Room', hint: '6-Slot Meet Bridges', icon: Video, run: () => onNavigate('callroom') },
     { id: 'nav-voting', label: 'Go to Peer Review', hint: 'Blind Ballot Booth', icon: Vote, run: () => onNavigate('voting') },

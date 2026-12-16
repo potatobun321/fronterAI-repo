@@ -722,10 +722,18 @@ button, input, select, textarea {
   min-width: 0;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 320px;
+  grid-template-columns: minmax(0, 1fr) 300px;
   gap: 18px;
-  padding: 18px 22px;
+  padding: 12px 22px 16px;
   overflow: hidden;
+}
+
+.agentic-layout.pulse-collapsed {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.agentic-layout.pulse-collapsed .agentic-pulse-rail {
+  display: none;
 }
 
 .agentic-chat-pane {
@@ -734,26 +742,60 @@ button, input, select, textarea {
   padding: 0;
   overflow: hidden;
   min-height: 0;
-  background:
-    radial-gradient(600px 260px at 50% 0%, rgba(138, 180, 248, 0.06), transparent 70%),
-    var(--bg-surface);
+  flex: 1;
+  background: transparent;
 }
 
 .agentic-chat-header {
-  padding: 14px 18px;
-  border-bottom: 1px solid var(--border-subtle);
+  max-width: 780px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 6px 4px 12px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+  flex-shrink: 0;
+}
+
+.agentic-chat-pane .oracle-chat-feed {
+  max-width: 780px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 8px 4px 16px;
+}
+
+.agentic-chat-pane .oracle-input-bar {
+  max-width: 780px;
+  width: 100%;
+  margin: 4px auto 0;
+  padding: 8px 10px 8px 12px;
+  background: var(--bg-surface-elevated);
+  border: 1px solid var(--border-default);
+  border-radius: 28px;
+  box-shadow: var(--shadow-sm);
+  flex-shrink: 0;
+}
+
+.oracle-composer-input {
+  flex: 1;
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  padding: 8px 6px !important;
+  font-size: 0.9rem;
+}
+
+.oracle-composer-input:focus {
+  outline: none;
 }
 
 .agentic-empty-state {
-  margin: 18px auto auto;
+  margin: auto;
   max-width: 640px;
   width: 100%;
   text-align: center;
-  padding: 20px 16px;
+  padding: 20px 8px;
 }
 
 .agentic-starter-grid {
@@ -1208,8 +1250,15 @@ button, input, select, textarea {
   .agentic-layout {
     display: flex;
     flex-direction: column;
-    padding: 10px 12px;
+    flex: 1;
+    min-height: 0;
+    height: 100%;
+    padding: 8px 12px 10px;
     gap: 8px;
+  }
+
+  .desktop-pulse-toggle {
+    display: none;
   }
 
   .mobile-pulse-strip {
@@ -1335,29 +1384,27 @@ button, input, select, textarea {
   }
 
   .agentic-starter-grid {
-    display: flex;
-    overflow-x: auto;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;
-    padding-bottom: 4px;
-    margin-top: 12px;
+    margin-top: 14px;
   }
 
   .agentic-starter-card {
-    min-width: 175px;
-    flex-shrink: 0;
+    min-width: 0;
     padding: 10px 12px;
   }
 
   .oracle-chat-feed {
-    padding: 10px;
-    gap: 8px;
+    padding: 8px 4px;
+    gap: 10px;
   }
 
   .chat-bubble {
-    padding: 8px 11px;
-    font-size: 0.82rem;
-    line-height: 1.42;
-    max-width: 94%;
+    padding: 9px 12px;
+    font-size: 0.84rem;
+    line-height: 1.45;
+    max-width: 92%;
   }
 
   .action-card {
@@ -1366,8 +1413,8 @@ button, input, select, textarea {
   }
 
   .agentic-empty-state {
-    margin: 8px auto auto;
-    padding: 10px 6px;
+    margin: auto;
+    padding: 12px 4px;
   }
 
   .oracle-drawer {

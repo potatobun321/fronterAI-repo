@@ -4,7 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import {
   Sparkles, Send, Play, CheckCircle, RotateCcw, Trash2,
-  Video, Kanban, Vote, Users, Shield, ArrowUpRight, Radio, Slash, ChevronDown, ChevronUp, Activity, X
+  Video, Kanban, Vote, Users, Shield, ArrowUpRight, Radio, Slash, ChevronDown, ChevronUp, Activity, X, PanelRight
 } from 'lucide-react';
 import { ChatMarkdown } from './ChatMarkdown';
 import { parseActionFromContent } from '../utils/ai';
@@ -25,6 +25,7 @@ export function AgenticWorkspace({ onOpenClassicView }) {
   const [threadId, setThreadId] = useState(null);
   const [historyLoadedForUser, setHistoryLoadedForUser] = useState(null);
   const [executedActions, setExecutedActions] = useState({});
+  const [showPulseRail, setShowPulseRail] = useState(true);
   const [showSlashMenu, setShowSlashMenu] = useState(false);
   const [showMobilePulse, setShowMobilePulse] = useState(false);
   const [pulse, setPulse] = useState({
@@ -235,7 +236,7 @@ export function AgenticWorkspace({ onOpenClassicView }) {
   };
 
   return (
-    <div className="agentic-layout">
+    <div className={`agentic-layout ${showPulseRail ? '' : 'pulse-collapsed'}`}>
       {/* Compact Mobile Pulse Strip (hidden on desktop > 1024px) */}
       <div className="mobile-pulse-strip">
         <button
@@ -289,27 +290,27 @@ export function AgenticWorkspace({ onOpenClassicView }) {
         )}
       </div>
 
-      {/* Left: AI Command & Conversation Canvas */}
-      <div className="card agentic-chat-pane">
+      {/* Left: Oracle Conversation Canvas */}
+      <div className="agentic-chat-pane">
         <div className="agentic-chat-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
             <div style={{
-              width: '34px', height: '34px', borderRadius: '10px',
+              width: '32px', height: '32px', borderRadius: '10px',
               background: 'var(--google-blue-container)', color: 'var(--google-blue)',
               display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0
             }}>
-              <Sparkles size={17} />
+              <Sparkles size={16} />
             </div>
             <div style={{ minWidth: 0 }}>
               <div style={{ fontWeight: 600, fontSize: '0.95rem', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                <span>Xenon Command</span>
+                <span>Oracle</span>
                 {currentUser && (
                   <span className={`track-tag ${isHost ? 'track-lead' : 'track-backend'}`} style={{ fontSize: '0.62rem' }}>
                     {isHost ? 'TEAM LEAD' : 'CONTRIBUTOR'}
                   </span>
                 )}
               </div>
-              <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+              <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                 {currentUser
                   ? `Signed in as ${currentUser.name} • Type / for quick commands`
                   : 'Sign in to unlock personalized workspace actions'}
@@ -318,11 +319,19 @@ export function AgenticWorkspace({ onOpenClassicView }) {
           </div>
 
           <div style={{ display: 'flex', gap: '6px', flexShrink: 0 }}>
-            <button className="btn-icon" onClick={handleNewChat} title="New conversation">
+            <button
+              className="btn-icon desktop-pulse-toggle"
+              onClick={() => setShowPulseRail(prev => !prev)}
+              title={showPulseRail ? 'Hide workspace pulse' : 'Show workspace pulse'}
+              aria-label={showPulseRail ? 'Hide workspace pulse' : 'Show workspace pulse'}
+            >
+              <PanelRight size={15} />
+            </button>
+            <button className="btn-icon" onClick={handleNewChat} title="New conversation" aria-label="New conversation">
               <RotateCcw size={14} />
             </button>
             {currentUser && (
-              <button className="btn-icon" onClick={handleClearHistory} title="Clear saved history" style={{ color: 'var(--google-red)' }}>
+              <button className="btn-icon" onClick={handleClearHistory} title="Clear saved history" aria-label="Clear saved history" style={{ color: 'var(--google-red)' }}>
                 <Trash2 size={14} />
               </button>
             )}
@@ -340,8 +349,8 @@ export function AgenticWorkspace({ onOpenClassicView }) {
               }}>
                 <Sparkles size={22} />
               </div>
-              <h3 style={{ fontSize: '1.15rem', fontWeight: 700, marginBottom: '6px' }}>
-                What should we get done?
+              <h3 style={{ fontSize: '1.35rem', fontWeight: 600, marginBottom: '6px', letterSpacing: '-0.02em' }}>
+                {currentUser ? `Hi ${currentUser.name}, what should we get done?` : 'What should we get done?'}
               </h3>
               <p style={{ fontSize: '0.84rem', color: 'var(--text-muted)', lineHeight: 1.5 }}>
                 {WELCOME_MSG.text}
@@ -474,11 +483,10 @@ export function AgenticWorkspace({ onOpenClassicView }) {
 
           <input
             type="text"
-            className="form-input"
-            placeholder={currentUser ? 'Ask Xenon Oracle or type / for commands...' : 'Sign in to command Xenon Oracle...'}
+            className="form-input oracle-composer-input"
+            placeholder={currentUser ? 'Ask Oracle or type / for commands...' : 'Sign in to chat with Oracle...'}
             value={input}
             onChange={handleInputChange}
-            style={{ flex: 1, borderRadius: 'var(--radius-pill)', padding: '9px 16px' }}
           />
 
           <button
