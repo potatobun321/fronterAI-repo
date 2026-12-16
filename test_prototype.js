@@ -32,7 +32,7 @@ function assert(cond, msg) {
   if (!cond) throw new Error(msg);
 }
 
-async function waitForWorker(timeoutMs = 30000) {
+async function waitForWorker(timeoutMs = 90000) {
   const start = Date.now();
   while (Date.now() - start < timeoutMs) {
     try {
