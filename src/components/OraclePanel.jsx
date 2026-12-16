@@ -191,6 +191,7 @@ export function OraclePanel({ isOpen, onClose }) {
                   {msg.action.title && <div><strong>Title:</strong> {msg.action.title}</div>}
                   {msg.action.status && <div><strong>Status:</strong> {msg.action.status}</div>}
                   {msg.action.receiver && <div><strong>To:</strong> @{msg.action.receiver}</div>}
+                  {Array.isArray(msg.action.steps) && <div><strong>Steps:</strong> {msg.action.steps.map(s => s.action).join(' → ')}</div>}
                 </div>
 
                 {!executedActions[msg.id] ? (

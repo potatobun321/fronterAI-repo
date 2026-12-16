@@ -350,6 +350,7 @@ export function AgenticWorkspace({ onOpenClassicView }) {
                       {msg.action.status && <div><strong>Status:</strong> {msg.action.status}</div>}
                       {msg.action.assigned_to && <div><strong>Assignee:</strong> @{msg.action.assigned_to}</div>}
                       {msg.action.receiver && <div><strong>To:</strong> @{msg.action.receiver}</div>}
+                      {Array.isArray(msg.action.steps) && <div><strong>Steps:</strong> {msg.action.steps.map(s => s.action).join(' → ')}</div>}
                       {msg.action.is_anonymous && <div><strong>Mode:</strong> Anonymous</div>}
                     </div>
 

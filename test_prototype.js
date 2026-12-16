@@ -775,6 +775,30 @@ async function runTests() {
     assert(healthRes.ok === true, 'Expected /api/health to return ok: true');
     console.log(`[PASS] 26. Security Hardening Regressions (no token leak, 400 malformed JSON, AI 2-man self-approval 403, /api/health) verified.`);
 
+    // 27. Deterministic Slash Commands & MULTI_STEP Action Execution
+    const slashRes = await (await testFetch(`${base}/api/ai/chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message: '/sprint' })
+    })).json();
+    assert(slashRes.provider === 'deterministic-slash', `Expected deterministic-slash provider, got ${slashRes.provider}`);
+
+    const multiRes = await (await testFetch(`${base}/api/ai/execute`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'MULTI_STEP',
+        payload: {
+          steps: [
+            { action: 'CREATE_TASK', title: 'Multi-Step Verification Task', track: 'backend' },
+            { action: 'SEND_TASKLET', receiver: 'test_dev', title: 'Check the new multi-step task' }
+          ]
+        }
+      })
+    })).json();
+    assert(multiRes.success === true && Array.isArray(multiRes.results) && multiRes.results.length === 2, 'Expected MULTI_STEP to execute 2 sequential actions');
+    console.log(`[PASS] 27. Deterministic /sprint Slash Command & MULTI_STEP Action Execution verified.`);
+
     console.log('\n🎉 ALL CLOUDFLARE WORKER + D1 VERIFICATION CHECKS PASSED!');
   } catch (err) {
     console.error('\n❌ TEST FAILED:', err);

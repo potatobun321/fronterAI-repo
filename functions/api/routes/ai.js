@@ -46,7 +46,67 @@ export async function handleAiRoutes(ctx) {
       .bind(activeThreadId).all();
     const dialogueTurns = (prevMsgs.results || []).reverse();
 
-    const lower = message.toLowerCase();
+    const lower = message.trim().toLowerCase();
+    const trimmedMsg = message.trim();
+
+    // Deterministic Slash-Command Fast Path (zero LLM token cost)
+    if (trimmedMsg.startsWith('/')) {
+      let fastReply = null;
+      let fastAction = null;
+
+      if (lower === '/sprint' || lower.startsWith('/sprint ')) {
+        const res = await env.DB.prepare(`
+          SELECT t.id, t.title, t.status, t.track, t.deadline, m.name as assignee
+          FROM tasks t LEFT JOIN members m ON t.assignee_id = m.id
+          WHERE t.status != 'COMPLETED'
+          ORDER BY t.id DESC LIMIT 15
+        `).all();
+        const rows = res.results || [];
+        fastReply = rows.length > 0
+          ? `**Active Sprint Tasks (${rows.length}):**\n` + rows.map(t =>
+              `• **#${t.id} ${t.title}** — \`${t.status}\` (${t.track})${t.assignee ? ` · ${t.assignee}` : ''}${t.deadline ? ` · due ${t.deadline}` : ''}`
+            ).join('\n')
+          : 'All sprint tasks are completed or none are active right now.';
+      } else if (lower === '/verify' || lower.startsWith('/verify ')) {
+        const res = await env.DB.prepare(`
+          SELECT a.id, a.title, a.required_approvals, m.name as requester_name,
+                 (SELECT COUNT(*) FROM ticket_reviews r WHERE r.ticket_id = a.id AND r.decision = 'APPROVED') as approvals_count
+          FROM access_tickets a
+          LEFT JOIN members m ON a.requester_id = m.id
+          WHERE a.scope = 'SPRINT_VERIFY' AND a.status = 'PENDING_APPROVAL'
+          ORDER BY a.id DESC LIMIT 10
+        `).all();
+        const rows = res.results || [];
+        fastReply = rows.length > 0
+          ? `**Deliverables Awaiting 2-Peer Verification (${rows.length}):**\n` + rows.map(tk =>
+              `• **Ticket #${tk.id} — ${tk.title}** (${tk.approvals_count || 0}/${tk.required_approvals || 2} verified · by ${tk.requester_name || 'teammate'})`
+            ).join('\n')
+          : 'No deliverables are currently awaiting 2-peer verification.';
+      } else if (lower === '/roster' || lower.startsWith('/roster ')) {
+        const res = await env.DB.prepare(
+          'SELECT name, handle, role, team_track, is_host FROM members WHERE is_allowed = 1 ORDER BY is_host DESC, id ASC'
+        ).all();
+        const rows = res.results || [];
+        fastReply = `**Active Team Roster (${rows.length}):**\n` + rows.map(m =>
+          `• **${m.name}** (@${m.handle}) — ${m.role} [${m.team_track || 'general'}]${m.is_host ? ' · Lead' : ''}`
+        ).join('\n');
+      } else if (lower.startsWith('/tasklet ')) {
+        const match = trimmedMsg.match(/^\/tasklet\s+@?([a-zA-Z0-9_.-]+)\s*[:\-]?\s+(.+)$/i);
+        if (match) {
+          const receiver = match[1];
+          const taskTitle = match[2].trim();
+          fastAction = { action: 'SEND_TASKLET', receiver, title: taskTitle, description: taskTitle };
+          fastReply = `Prepared a peer tasklet for **@${receiver}**. Review and confirm below:\n\`\`\`action\n${JSON.stringify(fastAction, null, 2)}\n\`\`\``;
+        }
+      }
+
+      if (fastReply) {
+        await env.DB.prepare("INSERT INTO ai_messages (thread_id, sender_role, content, created_at) VALUES (?, 'model', ?, datetime('now'))")
+          .bind(activeThreadId, fastReply).run();
+        await env.DB.prepare("UPDATE ai_threads SET updated_at = datetime('now') WHERE id = ?").bind(activeThreadId).run();
+        return jsonResponse({ reply: fastReply, action: fastAction, threadId: activeThreadId, provider: 'deterministic-slash' });
+      }
+    }
 
     let teamRosterContext = '';
     try {
@@ -269,7 +329,7 @@ When performing or preparing an operational action, output a concise friendly su
               messages: llmMessages,
               tools: readTools,
               tool_choice: 'auto',
-              max_tokens: 1024,
+              max_tokens: 512,
               temperature: 0.3
             })
           });
@@ -297,7 +357,7 @@ When performing or preparing an operational action, output a concise friendly su
               body: JSON.stringify({
                 model: modelName,
                 messages: followUpMsgs,
-                max_tokens: 1024,
+                max_tokens: 512,
                 temperature: 0.3
               })
             });
@@ -319,6 +379,58 @@ When performing or preparing an operational action, output a concise friendly su
           groqDiagnostic = `Groq fetch error: ${e.message}`;
           console.error('Groq fetch error:', e);
         }
+      }
+    }
+
+    // 2nd-tier free backup: Google Gemini API (if GEMINI_API_KEY is configured)
+    if (!modelReply && env.GEMINI_API_KEY && env.GEMINI_API_KEY.trim()) {
+      try {
+        const geminiModel = (env.GEMINI_MODEL || 'gemini-2.5-flash').trim();
+        const geminiContents = dialogueTurns.map(t => ({
+          role: t.sender_role === 'model' ? 'model' : 'user',
+          parts: [{ text: t.content }]
+        }));
+        const gemRes = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(geminiModel)}:generateContent?key=${encodeURIComponent(env.GEMINI_API_KEY.trim())}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              systemInstruction: { parts: [{ text: systemPrompt }] },
+              contents: geminiContents,
+              generationConfig: { maxOutputTokens: 512, temperature: 0.3 }
+            })
+          }
+        );
+        const gemData = await gemRes.json();
+        const gemText = gemData?.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('').trim();
+        if (gemRes.ok && gemText) {
+          modelReply = gemText;
+        } else if (gemData?.error) {
+          groqDiagnostic = `${groqDiagnostic || ''} | Gemini Error ${gemRes.status}: ${gemData.error.message || 'unknown'}`;
+        }
+      } catch (e) {
+        groqDiagnostic = `${groqDiagnostic || ''} | Gemini fetch error: ${e.message}`;
+      }
+    }
+
+    // 3rd-tier built-in free backup: Cloudflare Workers AI binding
+    if (!modelReply && env.AI) {
+      try {
+        const cfMessages = [
+          { role: 'system', content: systemPrompt },
+          ...dialogueTurns.map(t => ({ role: t.sender_role === 'model' ? 'assistant' : 'user', content: t.content }))
+        ];
+        const cfRes = await env.AI.run('@cf/meta/llama-3.1-8b-instruct', {
+          messages: cfMessages,
+          max_tokens: 512,
+          temperature: 0.3
+        });
+        if (cfRes?.response && String(cfRes.response).trim()) {
+          modelReply = String(cfRes.response).trim();
+        }
+      } catch (e) {
+        groqDiagnostic = `${groqDiagnostic || ''} | Workers AI error: ${e.message}`;
       }
     }
 
@@ -417,10 +529,43 @@ When performing or preparing an operational action, output a concise friendly su
     const member = await getAuthMember(request, env);
     if (!member) return jsonResponse({ error: 'Unauthorized: Sign in required.' }, 401);
 
-    const body = await request.json();
+    const body = await request.json().catch(() => ({}));
     const actionType = body.action;
     const payload = body.payload || body;
     if (!actionType) return jsonResponse({ error: 'Missing action type' }, 400);
+
+    if (actionType === 'MULTI_STEP') {
+      const steps = Array.isArray(payload.steps) ? payload.steps : [];
+      if (steps.length === 0 || steps.length > 5) {
+        return jsonResponse({ error: 'MULTI_STEP requires 1 to 5 steps.' }, 400);
+      }
+      const results = [];
+      for (const step of steps) {
+        if (!step?.action || step.action === 'MULTI_STEP') {
+          return jsonResponse({ error: 'Invalid step in MULTI_STEP plan.' }, 400);
+        }
+        const res = await executeSingleAiAction(env, member, step.action, step);
+        if (res.status >= 400) {
+          return res;
+        }
+        const data = await res.clone().json().catch(() => ({}));
+        results.push(data.message || `${step.action} completed`);
+      }
+      return jsonResponse({
+        success: true,
+        action: 'MULTI_STEP',
+        message: results.join(' • '),
+        results
+      });
+    }
+
+    return executeSingleAiAction(env, member, actionType, payload);
+  }
+
+  return null;
+}
+
+async function executeSingleAiAction(env, member, actionType, payload) {
 
     if (actionType === 'CREATE_TASK') {
       if (!isHostMember(member)) return jsonResponse({ error: 'Forbidden: Only the Team Host can create tasks.' }, 403);
@@ -733,7 +878,4 @@ When performing or preparing an operational action, output a concise friendly su
     }
 
     return jsonResponse({ error: `Unrecognized action type: ${actionType}` }, 400);
-  }
-
-  return null;
 }
