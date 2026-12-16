@@ -9,14 +9,10 @@ export async function handleAuthRoutes(ctx) {
 
   if ((pathname === '/api/auth/current' || pathname === '/api/auth/session') && method === 'GET') {
     const member = await getAuthMember(request, env);
-    const authHeader = request.headers.get('Authorization') || request.headers.get('authorization') || '';
-    const bearerToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : null;
-    const token = bearerToken || cookies.frontier_session || null;
     return jsonResponse({
       authenticated: !!member,
       member: member || null,
       user: member || null,
-      token: member ? token : null,
       oauthConfigured: !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET)
     });
   }
@@ -56,7 +52,7 @@ export async function handleAuthRoutes(ctx) {
 
     const secret = getOAuthSecret(env, url);
     const sigValid = await verifySignedState(secret, state);
-    const cookieMatches = !cookies.oauth_state || constantTimeEqual(state || '', cookies.oauth_state);
+    const cookieMatches = Boolean(cookies.oauth_state && constantTimeEqual(state || '', cookies.oauth_state));
 
     if (!state || !sigValid || !cookieMatches) {
       await logAudit(env, 'anonymous', 'OAUTH_CSRF_FAILED', 'auth', 'Google OAuth state mismatch or expired', 'DENIED');
@@ -97,20 +93,7 @@ export async function handleAuthRoutes(ctx) {
     const hostEmailClean = (env && env.HOST_EMAIL) ? env.HOST_EMAIL.toLowerCase().trim() : '';
     const isHostEmail = Boolean(googleEmail && hostEmailClean && googleEmail.toLowerCase() === hostEmailClean);
 
-    if (isHostEmail) {
-      try {
-        member = await env.DB.prepare('SELECT * FROM members WHERE is_host = 1 OR id = 1').first();
-        if (member) {
-          try {
-            await env.DB.prepare('UPDATE members SET name = ?, email = ?, google_sub = ?, is_host = 1, is_allowed = 1 WHERE id = ?')
-              .bind(googleName, googleEmail, googleSub, member.id).run();
-            member = await env.DB.prepare('SELECT * FROM members WHERE id = ?').bind(member.id).first();
-          } catch (err) { }
-        }
-      } catch (e) { }
-    }
-
-    if (!member) {
+    if (googleSub) {
       try {
         member = await env.DB.prepare('SELECT * FROM members WHERE google_sub = ?').bind(googleSub).first();
         if (member) {
@@ -125,15 +108,39 @@ export async function handleAuthRoutes(ctx) {
       try {
         member = await env.DB.prepare('SELECT * FROM members WHERE LOWER(email) = LOWER(?) ORDER BY is_allowed DESC').bind(googleEmail).first();
       } catch (e) { }
-    } else if (member && googleSub) {
+    }
+    if (member && googleSub && !member.google_sub) {
       try {
         await env.DB.prepare('UPDATE members SET name = COALESCE(?, name), google_sub = COALESCE(google_sub, ?), email = COALESCE(email, ?) WHERE id = ?')
           .bind(googleName, googleSub, googleEmail || null, member.id).run();
+        member = await env.DB.prepare('SELECT * FROM members WHERE id = ?').bind(member.id).first();
+      } catch (e) { }
+    }
+
+    // Only bootstrap HOST_EMAIL on first setup if no host is already assigned
+    if (!member && isHostEmail) {
+      try {
+        const existingHost = await env.DB.prepare('SELECT id, google_sub FROM members WHERE is_host = 1 LIMIT 1').first();
+        if (!existingHost) {
+          const seedRow = await env.DB.prepare('SELECT * FROM members WHERE id = 1').first();
+          if (seedRow) {
+            await env.DB.prepare('UPDATE members SET name = ?, email = ?, google_sub = ?, is_host = 1, is_allowed = 1 WHERE id = 1')
+              .bind(googleName, googleEmail, googleSub).run();
+            member = await env.DB.prepare('SELECT * FROM members WHERE id = 1').first();
+          }
+        }
       } catch (e) { }
     }
 
     if (!member) {
-      const cleanHandle = (googleEmail.split('@')[0] || 'user').replace(/[^a-zA-Z0-9_]/g, '').slice(0, 30);
+      const baseHandle = (googleEmail ? googleEmail.split('@')[0] : 'user').replace(/[^a-zA-Z0-9_]/g, '').slice(0, 26) || 'user';
+      let cleanHandle = baseHandle;
+      try {
+        const handleExists = await env.DB.prepare('SELECT id FROM members WHERE LOWER(handle) = LOWER(?)').bind(cleanHandle).first();
+        if (handleExists) {
+          cleanHandle = `${baseHandle}_${Math.floor(100 + Math.random() * 900)}`;
+        }
+      } catch (e) { }
       const displayName = googleUser.name || googleUser.given_name || cleanHandle;
       try {
         await env.DB.prepare(`

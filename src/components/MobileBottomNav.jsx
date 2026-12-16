@@ -6,7 +6,7 @@ export function MobileBottomNav({ currentView, onChangeView, taskCount = 0, pend
   const { isHost } = useAuth();
 
   const tabs = [
-    { id: 'command', label: 'Command', icon: Sparkles },
+    { id: 'command', label: 'Chat', icon: Sparkles },
     { id: 'tasks', label: 'Tasks', icon: Kanban, badge: taskCount },
     { id: 'callroom', label: 'Meet', icon: Video },
     { id: 'voting', label: 'Review', icon: Vote },

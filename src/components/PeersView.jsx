@@ -4,14 +4,15 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { Modal } from './Modal';
 import { ConfirmModal } from './ConfirmModal';
-import { Users, UserPlus, ShieldAlert, ArrowRightLeft, Send, CheckCircle2, Clock, Trash2, Pencil } from 'lucide-react';
+import { Users, UserPlus, ShieldAlert, ArrowRightLeft, Send, Clock, Trash2, Pencil } from 'lucide-react';
 
 export function PeersView() {
-  const { currentUser, isHost, members, loadMembers } = useAuth();
+  const { currentUser, isHost, members, loadMembers, refreshUser } = useAuth();
   const toast = useToast();
   const [pendingMembers, setPendingMembers] = useState([]);
   const [tasklets, setTasklets] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [deleteTaskletId, setDeleteTaskletId] = useState(null);
 
   // Modals
   const [isOnboardModalOpen, setIsOnboardModalOpen] = useState(false);
@@ -64,6 +65,9 @@ export function PeersView() {
 
   useEffect(() => {
     loadPeersData();
+    const onWorkspaceUpdate = () => loadPeersData();
+    window.addEventListener('frontier:workspace-updated', onWorkspaceUpdate);
+    return () => window.removeEventListener('frontier:workspace-updated', onWorkspaceUpdate);
   }, [isHost]);
 
   const handleOnboard = async (e) => {
@@ -134,7 +138,8 @@ export function PeersView() {
       await api.transferHost(parseInt(targetHostId, 10), outgoingRole.trim(), outgoingTrack);
       setIsTransferModalOpen(false);
       toast.success('Authority transferred');
-      window.location.reload();
+      await refreshUser();
+      await loadPeersData();
     } catch (err) {
       toast.error(`Authority transfer failed: ${err.message}`);
     }
@@ -366,7 +371,7 @@ export function PeersView() {
                               style={{ color: 'var(--google-red)', padding: '4px' }}
                               title="Delete tasklet"
                               aria-label="Delete tasklet"
-                              onClick={() => handleDeleteTasklet(t.id)}
+                              onClick={() => setDeleteTaskletId(t.id)}
                             >
                               <Trash2 size={13} />
                             </button>
@@ -396,12 +401,12 @@ export function PeersView() {
         title="Onboard Team Member (Host Only)"
         footer={
           <>
-            <button className="btn btn-secondary" onClick={() => setIsOnboardModalOpen(false)}>Cancel</button>
-            <button className="btn btn-primary" onClick={handleOnboard}>Authorize Member</button>
+            <button type="button" className="btn btn-secondary" onClick={() => setIsOnboardModalOpen(false)}>Cancel</button>
+            <button type="submit" form="onboardForm" className="btn btn-primary">Authorize Member</button>
           </>
         }
       >
-        <form onSubmit={handleOnboard} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+        <form id="onboardForm" onSubmit={handleOnboard} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
           <div className="form-group">
             <label>Google Account Email *</label>
             <input
@@ -528,12 +533,12 @@ export function PeersView() {
         title={`Edit Role: ${editingMember?.name || ''}`}
         footer={
           <>
-            <button className="btn btn-secondary" onClick={() => setEditingMember(null)}>Cancel</button>
-            <button className="btn btn-primary" onClick={handleSaveEditMember}>Save Changes</button>
+            <button type="button" className="btn btn-secondary" onClick={() => setEditingMember(null)}>Cancel</button>
+            <button type="submit" form="editMemberForm" className="btn btn-primary">Save Changes</button>
           </>
         }
       >
-        <form onSubmit={handleSaveEditMember} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+        <form id="editMemberForm" onSubmit={handleSaveEditMember} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
           <div className="form-group">
             <label>Role Title *</label>
             <input
@@ -561,12 +566,12 @@ export function PeersView() {
         title="Send Peer Tasklet"
         footer={
           <>
-            <button className="btn btn-secondary" onClick={() => setIsTaskletModalOpen(false)}>Cancel</button>
-            <button className="btn btn-primary" onClick={handleSendTasklet}>Send Tasklet</button>
+            <button type="button" className="btn btn-secondary" onClick={() => setIsTaskletModalOpen(false)}>Cancel</button>
+            <button type="submit" form="taskletForm" className="btn btn-primary">Send Tasklet</button>
           </>
         }
       >
-        <form onSubmit={handleSendTasklet} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+        <form id="taskletForm" onSubmit={handleSendTasklet} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
           <div className="form-group">
             <label>Recipient *</label>
             <select
@@ -636,6 +641,20 @@ export function PeersView() {
         title="Confirm Leadership Transfer"
         message="Are you sure you want to permanently transfer Host privileges to this member? You will become a regular contributor."
         confirmText="Transfer Leadership"
+        isDestructive={true}
+      />
+
+      <ConfirmModal
+        isOpen={Boolean(deleteTaskletId)}
+        onClose={() => setDeleteTaskletId(null)}
+        onConfirm={() => {
+          const id = deleteTaskletId;
+          setDeleteTaskletId(null);
+          if (id) handleDeleteTasklet(id);
+        }}
+        title="Delete Peer Tasklet"
+        message="Are you sure you want to delete this peer tasklet?"
+        confirmText="Delete Tasklet"
         isDestructive={true}
       />
     </div>

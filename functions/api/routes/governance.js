@@ -1,4 +1,4 @@
-import { jsonResponse } from '../lib/http.js';
+import { jsonResponse, readJsonBody } from '../lib/http.js';
 import { getAuthMember, hasActiveApprovedTicket } from '../lib/auth.js';
 import { computeAuditHash, logAudit } from '../lib/audit.js';
 
@@ -57,13 +57,21 @@ export async function handleGovernanceRoutes(ctx) {
   if ((pathname === '/api/tickets' || pathname === '/api/governance/tickets') && method === 'POST') {
     const member = await getAuthMember(request, env);
     if (!member) return jsonResponse({ error: 'Authentication required' }, 401);
-    const body = await request.json();
-    const { title, reason, scope, duration_minutes } = body;
+    const parsed = await readJsonBody(request);
+    if (!parsed.ok) return parsed.response;
+    const { title, reason, scope, duration_minutes } = parsed.data;
+    const cleanTitle = String(title || '').trim();
+    const cleanReason = String(reason || '').trim();
+    const cleanScope = String(scope || '').trim();
+    if (!cleanTitle || !cleanReason || !cleanScope) {
+      return jsonResponse({ error: 'Ticket title, reason, and scope are required.' }, 400);
+    }
+    const duration = Math.max(5, Math.min(1440, parseInt(duration_minutes || 30, 10) || 30));
     const res = await env.DB.prepare(`
       INSERT INTO access_tickets (requester_id, title, reason, scope, duration_minutes, status, created_at)
       VALUES (?, ?, ?, ?, ?, 'PENDING_APPROVAL', datetime('now'))
-    `).bind(member.id, title, reason, scope, duration_minutes || 30).run();
-    await logAudit(env, member.handle, 'RAISE_TICKET', 'governance', `Created ticket "${title}"`);
+    `).bind(member.id, cleanTitle, cleanReason, cleanScope, duration).run();
+    await logAudit(env, member.handle, 'RAISE_TICKET', 'governance', `Created ticket "${cleanTitle}"`);
     return jsonResponse({ success: true, id: res.meta?.last_row_id }, 201);
   }
 
@@ -183,8 +191,7 @@ export async function handleGovernanceRoutes(ctx) {
     let expectedPrev = 'GENESIS';
     for (const row of rows) {
       if (!row.entry_hash) {
-        expectedPrev = row.entry_hash || 'GENESIS';
-        continue;
+        return jsonResponse({ valid: false, brokenAtId: row.id, totalChecked: rows.length });
       }
       if (row.prev_hash !== expectedPrev) {
         return jsonResponse({ valid: false, brokenAtId: row.id, totalChecked: rows.length });

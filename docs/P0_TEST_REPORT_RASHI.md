@@ -1,10 +1,10 @@
 # PS0 Privacy & Anonymous-Feedback Test Report (Rashi)
 
-- **Base commit:** `3bcfc2e538e984adc3b4ab4ec0bb2641ccca6592`
+- **Base / merged upstream commit:** `691d46b38b5ddc75fbc7e42620a8af6b2f81cac3` (originally branched from `3bcfc2e538e984adc3b4ab4ec0bb2641ccca6592`)
 - **Branch:** `rashiPS0`
 - **Files changed:**
   - `functions/api/routes/tasklets.js` — Omit `sender_id` from recipient responses for `is_anonymous` tasklets/feedback while preserving `sender_name: "Anonymous Teammate"`, `sender_handle: "anonymous"`, the sender's own view, and host management endpoints; change SQLite literal `"TASKLET"` to `'TASKLET'`.
-  - `test_prototype.js` — Strengthen Check #1 (`/api/members` local roster PII sanitization), expand Check #16 (401/403 + zero data assertions), and add Check #24 (anonymous feedback identity reduction + tasklet query-parameter isolation).
+  - `test_prototype.js` — Strengthen Check #1 (`/api/members` local roster PII sanitization), expand Check #16 (401/403 + zero data assertions), and add Check #29 (anonymous feedback identity reduction + tasklet query-parameter isolation).
   - `tests/p0_privacy.test.mjs` — Isolated `node:test` + `node:sqlite` D1-shim integration suite exercising `onRequest` directly with synthetic accounts.
 
 ## Verification Commands & Outcomes
@@ -12,9 +12,9 @@
 | Command | Outcome | Notes |
 | --- | --- | --- |
 | `node --test tests/p0_privacy.test.mjs` | **PASS** (5/5) | Executed Worker `onRequest` against in-memory `node:sqlite` D1 shim with synthetic accounts. |
-| `npm run lint:syntax` | **PASS** (21 files) | Verified syntax across `worker.js`, `test_prototype.js`, `functions/`, and `scripts/`. |
+| `npm run lint:syntax` | **PASS** (24 files) | Verified syntax across `worker.js`, `test_prototype.js`, `functions/`, and `scripts/`. |
 | `npm run build` | **PASS** | Vite production bundle built cleanly (`dist/`). |
-| `npm test` (`node test_prototype.js`) | **PASS** (24/24 checks) | Executed full suite against local `wrangler dev` (`workerd 2026-11-27`) + D1 after installing VC++ Redistributable (`vcruntime140.dll`, `msvcp140.dll`) and setting `waitForWorker(timeoutMs = 90000)`. |
+| `npm test` (`node test_prototype.js`) | **PASS** (29/29 checks) | Executed full suite against local `wrangler dev` (`workerd 2026-11-27`) + D1 after merging `origin/main` (`691d46b`) and setting `waitForWorker(timeoutMs = 90000)`. |
 
 ## Test Case Matrix (`tests/p0_privacy.test.mjs`)
 
@@ -32,13 +32,13 @@
 | Tasklet query-param isolation | `carol_syn`, `host` | `GET /api/tasklets?member_id=<B>&sender_id=<A>&receiver_id=<B>` | HTTP 200; does not return A->B tasklets | HTTP 200; A->B tasklet absent from results | **PASS** |
 | Host functions preserved | `host` | `PATCH /api/tasklets/:id`; anonymous feedback sent to `host` | Host can update tasklet; recipient view masks `sender_id` when sent to `host` | HTTP 200 on PATCH; `sender_id` absent when `host` is recipient | **PASS** |
 
-## Separate Finding (Not Expanded into This Patch)
+## Upstream Note on `/api/calendar?member_id=...`
 
-- **`GET /api/calendar?member_id=...` (`functions/api/routes/meetings.js:81-112`):** Allows a signed-in non-host participant to supply `?member_id=1` and receive calendar events filtered for another member (such as the host). Per Week 0 ownership, `/api/calendar` audience filtering belongs to Kartikay's workstream and is logged here rather than silently modifying `meetings.js`.
+- Earlier baseline inspection (`3bcfc2e`) flagged `GET /api/calendar?member_id=...` in `functions/api/routes/meetings.js`; `origin/main` (`691d46b`) has since hardened `/api/calendar` and `/api/dashboard/stats` (verified in `test_prototype.js` Check #24).
 
 ## What These Tests Do and Do Not Prove
 
 - **What they prove:** Against an isolated in-memory `node:sqlite` database running the Worker `onRequest` router, private endpoints reject unauthenticated callers, enforce participant vs. host boundaries on the tested routes, omit `sender_id` and mask direct sender name/handle in recipient JSON responses for anonymous tasklets/feedback, preserve the sender's own view and host tasklet management, and ignore query parameters (`member_id`, `sender_id`, `receiver_id`) on `GET /api/tasklets`.
 - **What they do NOT prove:**
   - **Not a proof of anonymity:** This change reduces direct sender identity exposure in the recipient API response, but the database `tasklets.sender_id` column, host/DR exports, browser access to the host account, message wording, timestamps, and metadata can still identify a sender.
-  - **Runtime & deployment parity:** Local `wrangler dev` / `workerd` + D1 execution passed all 24 checks in `test_prototype.js` (`npm test`), and live production Cloudflare Worker/D1/Google OAuth settings were not tested.
+  - **Runtime & deployment parity:** Local `wrangler dev` / `workerd` + D1 execution passed all 29 checks in `test_prototype.js` (`npm test`), and live production Cloudflare Worker/D1/Google OAuth settings were not tested.

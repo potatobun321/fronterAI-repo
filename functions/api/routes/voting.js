@@ -1,4 +1,4 @@
-import { jsonResponse } from '../lib/http.js';
+import { jsonResponse, readJsonBody } from '../lib/http.js';
 import { getVotingSecret, hmacSha256, sha256, constantTimeEqual } from '../lib/crypto.js';
 import { getAuthMember, isHostMember } from '../lib/auth.js';
 import { logAudit } from '../lib/audit.js';
@@ -337,10 +337,15 @@ export async function handleVotingRoutes(ctx) {
   }
 
   if (pathname === '/api/voting/cast' && method === 'POST') {
-    const { token, session_id, option_id, candidate_id, rating, ratings } = await request.json();
-    const targetCandidateId = candidate_id || option_id || 1;
+    const parsed = await readJsonBody(request);
+    if (!parsed.ok) return parsed.response;
+    const { token, session_id, option_id, candidate_id, rating, ratings } = parsed.data;
+    const targetCandidateId = candidate_id || option_id;
     const numRating = Math.max(1, Math.min(5, parseInt(rating || 5, 10)));
     if (!token || !session_id) return jsonResponse({ error: 'Missing token or ballot payload' }, 400);
+    if (Array.isArray(ratings) && ratings.length > 50) {
+      return jsonResponse({ error: 'Too many ratings in a single ballot.' }, 400);
+    }
 
     const session = await env.DB.prepare("SELECT * FROM voting_sessions WHERE id = ? AND status = 'ACTIVE'").bind(session_id).first();
     if (!session) return jsonResponse({ error: 'Review session is closed or inactive' }, 400);
@@ -361,31 +366,26 @@ export async function handleVotingRoutes(ctx) {
 
     const entriesToCast = Array.isArray(ratings) && ratings.length > 0
       ? ratings.map(r => ({
-          targetId: r.option_id || r.candidate_id || 1,
+          targetId: r.option_id || r.candidate_id,
           score: Math.max(1, Math.min(5, parseInt(r.rating || 5, 10)))
         }))
       : [{ targetId: targetCandidateId, score: numRating }];
+
+    if (entriesToCast.some(e => !e.targetId)) {
+      return jsonResponse({ error: 'Missing option_id or candidate_id in ballot.' }, 400);
+    }
 
     const ballotStatements = [
       env.DB.prepare("INSERT INTO used_tokens (token_hash, used_at) VALUES (?, datetime('now'))").bind(tokenHash)
     ];
 
     for (const entry of entriesToCast) {
-      let optRow = await env.DB.prepare(
+      const optRow = await env.DB.prepare(
         'SELECT id FROM voting_options WHERE session_id = ? AND (id = ? OR candidate_member_id = ?)'
       ).bind(session_id, entry.targetId, entry.targetId).first();
 
       if (!optRow) {
-        optRow = await env.DB.prepare('SELECT id FROM voting_options WHERE session_id = ? LIMIT 1').bind(session_id).first();
-      }
-
-      if (!optRow) {
-        const candMember = await env.DB.prepare('SELECT name FROM members WHERE id = ?').bind(entry.targetId).first();
-        const optLabel = candMember?.name || `Option ${entry.targetId}`;
-        const insertOpt = await env.DB.prepare(
-          'INSERT INTO voting_options (session_id, candidate_member_id, label) VALUES (?, ?, ?)'
-        ).bind(session_id, entry.targetId, optLabel).run();
-        optRow = { id: insertOpt.meta.last_row_id };
+        return jsonResponse({ error: `Invalid voting option (${entry.targetId}) for this session.` }, 400);
       }
 
       ballotStatements.push(

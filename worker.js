@@ -3,6 +3,7 @@
 // ==============================================================================
 
 import { onRequest } from './functions/api/[[catchall]].js';
+import { logAudit } from './functions/api/lib/audit.js';
 
 export default {
   async fetch(request, env, ctx) {
@@ -50,5 +51,23 @@ export default {
     }
 
     return new Response('Not Found', { status: 404 });
+  },
+
+  async scheduled(event, env) {
+    if (!env.DB) return;
+    try {
+      const openTasks = await env.DB.prepare("SELECT COUNT(*) as cnt FROM tasks WHERE status != 'COMPLETED'").first();
+      const pendingVerify = await env.DB.prepare("SELECT COUNT(*) as cnt FROM access_tickets WHERE scope = 'SPRINT_VERIFY' AND status = 'PENDING_APPROVAL'").first();
+      await logAudit(
+        env,
+        'oracle_cron',
+        'DAILY_STANDUP_BRIEF',
+        'workspace',
+        `Scheduled brief: ${openTasks?.cnt || 0} active sprint tasks, ${pendingVerify?.cnt || 0} deliverables awaiting 2-peer verification.`,
+        'SUCCESS'
+      );
+    } catch (err) {
+      console.error('Scheduled standup brief error:', err);
+    }
   }
 };

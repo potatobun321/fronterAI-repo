@@ -45,6 +45,12 @@ export const api = {
   createTask: (task) => request('/api/tasks', { method: 'POST', body: JSON.stringify(task) }),
   updateTask: (taskId, update) => request(`/api/tasks/${taskId}`, { method: 'PATCH', body: JSON.stringify(update) }),
   deleteTask: (taskId) => request(`/api/tasks/${taskId}`, { method: 'DELETE' }),
+  submitAssignedTaskReview: (taskId, decision, notes, submission_version) =>
+    request(`/api/tasks/${taskId}/review`, { method: 'POST', body: JSON.stringify({ decision, notes, submission_version }) }),
+  previewPlanImport: (markdown) =>
+    request('/api/plans/import/preview', { method: 'POST', body: JSON.stringify({ markdown }) }),
+  commitPlanImport: (markdown) =>
+    request('/api/plans/import/commit', { method: 'POST', body: JSON.stringify({ markdown }) }),
 
   // Meetings & Calendar
   getMeetings: async () => {

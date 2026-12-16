@@ -1,5 +1,8 @@
 # Frontier AI — Engineering Handover & Context Brief
 
+> [!WARNING]
+> **Historical Document (Pre-Migration):** This handover brief reflects an earlier milestone prior to the React + Vite + Cloudflare Workers/D1 migration. See [README.md](README.md) for current setup instructions.
+
 > **Context**: This document provides a complete transfer of context from the laptop development session to the PC session. It details the architecture, implemented security features, branching structure, and exact steps to merge the PC's visual/frontend changes with the laptop's zero-dependency backend and GitHub OAuth engine.
 
 ---
