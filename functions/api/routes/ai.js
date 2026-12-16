@@ -382,8 +382,9 @@ When performing or preparing an operational action, output a concise friendly su
       }
     }
 
-    // 2nd-tier free backup: Google Gemini API (if GEMINI_API_KEY is configured)
-    if (!modelReply && env.GEMINI_API_KEY && env.GEMINI_API_KEY.trim()) {
+    // 2nd-tier free backup: Google Gemini API (if GEMINI_API_KEY or GEMINI_KEY_API is configured)
+    const geminiKey = (env.GEMINI_API_KEY || env.GEMINI_KEY_API || '').trim();
+    if (!modelReply && geminiKey) {
       try {
         const geminiModel = (env.GEMINI_MODEL || 'gemini-2.5-flash').trim();
         const geminiContents = dialogueTurns.map(t => ({
@@ -391,7 +392,7 @@ When performing or preparing an operational action, output a concise friendly su
           parts: [{ text: t.content }]
         }));
         const gemRes = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(geminiModel)}:generateContent?key=${encodeURIComponent(env.GEMINI_API_KEY.trim())}`,
+          `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(geminiModel)}:generateContent?key=${encodeURIComponent(geminiKey)}`,
           {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
