@@ -28,7 +28,11 @@ function renderInline(text) {
 
 export function ChatMarkdown({ text, collapsible = true }) {
   const [expanded, setExpanded] = useState(false);
-  const clean = (text || '').replace(/```action[\s\S]*?```/g, '').trim();
+  const clean = (text || '')
+    .replace(/<think>[\s\S]*?<\/think>/gi, '')
+    .replace(/```action[\s\S]*?(?:```|$)/g, '')
+    .replace(/"{3,}/g, '')
+    .trim();
   if (!clean) return null;
 
   const lines = clean.split('\n');
