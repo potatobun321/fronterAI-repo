@@ -2,7 +2,7 @@
 
 Internal engineering, sprint governance, and peer-review platform built with **React 19 + Vite 8** and **Cloudflare Workers + D1**.
 
-> **Note:** Older documents in [`docs/`](docs/), [DEVELOPER_README.md](DEVELOPER_README.md), and [HANDOVER_CONTEXT.md](HANDOVER_CONTEXT.md) describe an earlier prototype. Use this README for the current setup.
+> **Note:** Older documents in [`docs/`](docs/) describe earlier stages of the platform. Use this README for the current setup.
 
 ---
 
