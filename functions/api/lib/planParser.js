@@ -17,7 +17,10 @@ const utf8Encoder = new TextEncoder();
 
 function makeError(field, message, extra = {}) {
   const err = { field, message };
-  if (extra.taskIndex !== undefined) err.taskIndex = extra.taskIndex;
+  if (extra.taskIndex !== undefined) {
+    err.taskIndex = extra.taskIndex;
+    err.cardIndex = extra.taskIndex;
+  }
   if (extra.taskId !== undefined) err.taskId = extra.taskId;
   return err;
 }
@@ -535,7 +538,7 @@ export function parsePlan(markdown) {
     ok: true,
     plan: {
       schema_version: 1,
-      week_id: cleanWeekId,
+      week_id: cleanWeekId.toLowerCase(),
       tasks: normalizedTasks
     },
     errors: []

@@ -1,5 +1,7 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import http from 'node:http';
+import { parsePlan } from './functions/api/lib/planParser.js';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -647,6 +649,290 @@ async function runTests() {
     const tkWithCommits = (ticketsAfterCommit.tickets || []).find(tk => tk.task_id === commitTaskId);
     assert(Array.isArray(tkWithCommits?.task_commit_links) && tkWithCommits.task_commit_links[0] === goodCommitUrl, 'Expected parsed task_commit_links on ticket');
     console.log(`[PASS] 23. Optional GitHub Commit Links (HTTPS validation + task & ticket serialization) verified.`);
+
+    // 24. P0 Private Read Hardening: /api/calendar ignores ?member_id=, /api/dashboard/stats filters events, /api/members 401 on non-localhost
+    await testFetch(`${base}/api/auth/login-as`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ member_id: host.id })
+    });
+    const frontendEvRes = await testFetch(`${base}/api/calendar`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        title: 'Frontend Private UI Sync',
+        event_type: 'MEETING',
+        event_date: '2026-12-15',
+        target_audience: 'FRONTEND',
+        meeting_slot_id: 1
+      })
+    });
+    assert(frontendEvRes.status === 201, `Expected 201 for FRONTEND event create, got ${frontendEvRes.status}`);
+
+    await testFetch(`${base}/api/auth/login-as`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ member_id: devId })
+    });
+    const spoofedCalRes = await testFetch(`${base}/api/calendar?member_id=${host.id}`);
+    assert(spoofedCalRes.status === 200, `Expected 200 for /api/calendar, got ${spoofedCalRes.status}`);
+    const spoofedCalData = await spoofedCalRes.json();
+    assert(
+      !(spoofedCalData.events || []).some(e => e.title === 'Frontend Private UI Sync'),
+      'Security Failure: /api/calendar leaked FRONTEND-only event via ?member_id= spoof!'
+    );
+
+    const devStatsRes = await testFetch(`${base}/api/dashboard/stats`);
+    assert(devStatsRes.status === 200, `Expected 200 for /api/dashboard/stats, got ${devStatsRes.status}`);
+    const devStatsData = await devStatsRes.json();
+    assert(
+      !(devStatsData.events || []).some(e => e.title === 'Frontend Private UI Sync'),
+      'Security Failure: /api/dashboard/stats leaked FRONTEND-only event!'
+    );
+
+    const nonLocalMembersStatus = await new Promise((resolve, reject) => {
+      const req = http.request({
+        hostname: '127.0.0.1',
+        port,
+        path: '/api/members',
+        method: 'GET',
+        headers: { Host: 'xenon.example.com' }
+      }, res => {
+        res.resume();
+        resolve(res.statusCode);
+      });
+      req.on('error', reject);
+      req.end();
+    });
+    assert(nonLocalMembersStatus === 401, `Expected 401 for unauthenticated /api/members on non-localhost Host, got ${nonLocalMembersStatus}`);
+    console.log(`[PASS] 24. P0 Private Read Hardening: /api/calendar ignores ?member_id=, /api/dashboard/stats filters events, /api/members returns 401 on non-localhost.`);
+
+    // 25. AI UPDATE_TASK_STATUS 2-Peer Verification Guard & AI SCHEDULE_MEETING case-normalization
+    const aiBypassComplete = await testFetch(`${base}/api/ai/execute`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'UPDATE_TASK_STATUS', payload: { task_id: commitTaskId, status: 'COMPLETED' } })
+    });
+    assert(aiBypassComplete.status === 403, `Expected 403 for AI UPDATE_TASK_STATUS COMPLETED without 2-peer verification, got ${aiBypassComplete.status}`);
+
+    await testFetch(`${base}/api/auth/login-as`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ member_id: host.id })
+    });
+    const aiSchedRes = await testFetch(`${base}/api/ai/execute`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'SCHEDULE_MEETING',
+        payload: { title: 'AI Normalized All-Hands', event_date: '2026-12-16', time_label: '5:00 PM IST', target_audience: 'all' }
+      })
+    });
+    assert(aiSchedRes.status === 200, `Expected 200 for AI SCHEDULE_MEETING, got ${aiSchedRes.status}`);
+
+    await testFetch(`${base}/api/auth/login-as`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ member_id: devId })
+    });
+    const devCalAfterAi = await (await testFetch(`${base}/api/calendar`)).json();
+    assert(
+      (devCalAfterAi.events || []).some(e => e.title === 'AI Normalized All-Hands'),
+      'Expected AI SCHEDULE_MEETING with target_audience="all" to be visible to non-host member'
+    );
+    console.log(`[PASS] 25. AI UPDATE_TASK_STATUS 2-Peer Verification Guard (403) & AI SCHEDULE_MEETING target_audience normalization verified.`);
+
+    // 26. Security Hardening Regressions (token leak, malformed JSON, AI self-approval)
+    const curAuthRes = await (await testFetch(`${base}/api/auth/current`)).json();
+    assert(!('token' in curAuthRes), 'Expected /api/auth/current not to expose session token in JSON body');
+
+    const badJsonRes = await testFetch(`${base}/api/tickets`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{bad-json'
+    });
+    assert(badJsonRes.status === 400, `Expected 400 for malformed JSON, got ${badJsonRes.status}`);
+
+    await testFetch(`${base}/api/auth/login-as`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ member_id: host.id })
+    });
+    const hostTicketRes = await (await testFetch(`${base}/api/tickets`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: 'Host DR Check', reason: 'Verify self-approval block', scope: 'dr_export', duration_minutes: 30 })
+    })).json();
+    assert(hostTicketRes.id, 'Expected host ticket to be created');
+
+    const aiSelfApprove = await testFetch(`${base}/api/ai/execute`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'SIGN_OFF_TICKET', payload: { ticket_id: hostTicketRes.id } })
+    });
+    assert(aiSelfApprove.status === 403, `Expected 403 for AI SIGN_OFF_TICKET self-approval, got ${aiSelfApprove.status}`);
+
+    const healthRes = await (await testFetch(`${base}/api/health`)).json();
+    assert(healthRes.ok === true, 'Expected /api/health to return ok: true');
+    console.log(`[PASS] 26. Security Hardening Regressions (no token leak, 400 malformed JSON, AI 2-man self-approval 403, /api/health) verified.`);
+
+    // 27. Deterministic Slash Commands & MULTI_STEP Action Execution
+    const slashRes = await (await testFetch(`${base}/api/ai/chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message: '/sprint' })
+    })).json();
+    assert(slashRes.provider === 'deterministic-slash', `Expected deterministic-slash provider, got ${slashRes.provider}`);
+
+    const multiRes = await (await testFetch(`${base}/api/ai/execute`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'MULTI_STEP',
+        payload: {
+          steps: [
+            { action: 'CREATE_TASK', title: 'Multi-Step Verification Task', track: 'backend' },
+            { action: 'SEND_TASKLET', receiver: 'test_dev', title: 'Check the new multi-step task' }
+          ]
+        }
+      })
+    })).json();
+    assert(multiRes.success === true && Array.isArray(multiRes.results) && multiRes.results.length === 2, 'Expected MULTI_STEP to execute 2 sequential actions');
+    console.log(`[PASS] 27. Deterministic /sprint Slash Command & MULTI_STEP Action Execution verified.`);
+
+    // 28. P1 Weekly Plan Parser, Atomic Importer & Assigned-Reviewer Flow
+    assert(!parsePlan('No fence here').ok, 'Expected missing frontier-plan fence to fail');
+    assert(!parsePlan('```frontier-plan\n{"schema_version":1,"schema_version":1,"week_id":"2026-w01","tasks":[]}\n```').ok, 'Expected duplicate JSON key to fail');
+    assert(!parsePlan('```frontier-plan\n{"schema_version":1,"week_id":"2026-w01","tasks":[{"id":"t1","title":"A","owner":"test_dev","reviewer":"Kartikay","review_due":"2026-02-30","description":"D","acceptance":["C"]}]}\n```').ok, 'Expected invalid calendar date 2026-02-30 to fail');
+
+    const validPlanMd = `# Week 1\n\n\`\`\`frontier-plan\n{\n  "schema_version": 1,\n  "week_id": "2026-w01",\n  "tasks": [\n    {\n      "id": "w1-t1",\n      "title": "Build P1 Importer",\n      "owner": "test_dev",\n      "reviewer": "${host.name}",\n      "review_due": "2026-12-20",\n      "description": "Implement weekly plan import",\n      "acceptance": ["Preview works", "Commit is atomic"]\n    }\n  ]\n}\n\`\`\``;
+    assert(parsePlan(validPlanMd).ok, 'Expected valid frontier-plan markdown to pass parsePlan');
+
+    // Non-host cannot preview or commit
+    await testFetch(`${base}/api/auth/login-as`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ member_id: devId })
+    });
+    const devPreviewRes = await testFetch(`${base}/api/plans/import/preview`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ markdown: validPlanMd })
+    });
+    assert(devPreviewRes.status === 403, `Expected 403 for non-host plan preview, got ${devPreviewRes.status}`);
+
+    // Host preview & commit
+    await testFetch(`${base}/api/auth/login-as`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ member_id: host.id })
+    });
+    const hostPreview = await (await testFetch(`${base}/api/plans/import/preview`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ markdown: validPlanMd })
+    })).json();
+    assert(hostPreview.summary?.new === 1, 'Expected 1 new card in preview');
+
+    const hostCommit = await testFetch(`${base}/api/plans/import/commit`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ markdown: validPlanMd })
+    });
+    assert(hostCommit.status === 201, `Expected 201 for first plan commit, got ${hostCommit.status}`);
+
+    // Repeat identical import -> unchanged
+    const repeatCommit = await (await testFetch(`${base}/api/plans/import/commit`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ markdown: validPlanMd })
+    })).json();
+    assert(repeatCommit.createdCount === 0 && repeatCommit.unchangedCount === 1, 'Expected repeat import to preserve unchanged card');
+
+    // Changed card -> 409 IMPORT_CHANGED_CONFLICT
+    const changedPlanMd = validPlanMd.replace('Build P1 Importer', 'Build P1 Importer v2');
+    const changedCommit = await testFetch(`${base}/api/plans/import/commit`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ markdown: changedPlanMd })
+    });
+    assert(changedCommit.status === 409, `Expected 409 for changed plan card, got ${changedCommit.status}`);
+
+    // Find imported task & test assigned-reviewer flow
+    const allTasksAfterImport = await (await testFetch(`${base}/api/tasks`)).json();
+    const importedTask = (allTasksAfterImport.tasks || []).find(t => t.import_task_key === 'w1-t1');
+    assert(importedTask && importedTask.reviewer_id === host.id, 'Expected imported task with assigned reviewer');
+
+    // Owner submits to REVIEW; host/owner cannot bypass to COMPLETED
+    await testFetch(`${base}/api/auth/login-as`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ member_id: devId })
+    });
+    await testFetch(`${base}/api/tasks/${importedTask.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status: 'REVIEW', deliverable_url: 'https://github.com/org/repo/pull/99', version: importedTask.version })
+    });
+
+    const ownerReviewAttempt = await testFetch(`${base}/api/tasks/${importedTask.id}/review`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ decision: 'APPROVED', submission_version: importedTask.version + 1 })
+    });
+    assert(ownerReviewAttempt.status === 403, `Expected 403 when non-reviewer tries to approve, got ${ownerReviewAttempt.status}`);
+
+    await testFetch(`${base}/api/auth/login-as`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ member_id: host.id })
+    });
+    const hostBypass = await testFetch(`${base}/api/tasks/${importedTask.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status: 'COMPLETED', version: importedTask.version + 1 })
+    });
+    assert(hostBypass.status === 403, `Expected 403 when host tries to bypass assigned reviewer, got ${hostBypass.status}`);
+
+    // Stale submission_version rejected (409)
+    const staleReview = await testFetch(`${base}/api/tasks/${importedTask.id}/review`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ decision: 'APPROVED', submission_version: importedTask.version })
+    });
+    assert(staleReview.status === 409, `Expected 409 for stale submission_version, got ${staleReview.status}`);
+
+    // Assigned reviewer requests changes -> IN_PROGRESS, then approves -> COMPLETED
+    const changesRes = await (await testFetch(`${base}/api/tasks/${importedTask.id}/review`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ decision: 'CHANGES_REQUESTED', notes: 'Add edge case check', submission_version: importedTask.version + 1 })
+    })).json();
+    assert(changesRes.status === 'IN_PROGRESS', 'Expected CHANGES_REQUESTED to return task to IN_PROGRESS');
+
+    await testFetch(`${base}/api/auth/login-as`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ member_id: devId })
+    });
+    await testFetch(`${base}/api/tasks/${importedTask.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status: 'REVIEW', version: importedTask.version + 2 })
+    });
+
+    await testFetch(`${base}/api/auth/login-as`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ member_id: host.id })
+    });
+    const approveRes = await (await testFetch(`${base}/api/tasks/${importedTask.id}/review`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ decision: 'APPROVED', notes: 'Verified all criteria', submission_version: importedTask.version + 3 })
+    })).json();
+    assert(approveRes.status === 'COMPLETED', 'Expected assigned reviewer APPROVED to mark task COMPLETED');
+    console.log(`[PASS] 28. P1 Weekly Plan Parser, Atomic Importer & Assigned-Reviewer Flow verified.`);
 
     console.log('\n🎉 ALL CLOUDFLARE WORKER + D1 VERIFICATION CHECKS PASSED!');
   } catch (err) {

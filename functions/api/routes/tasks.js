@@ -42,10 +42,13 @@ export async function handleTaskRoutes(ctx) {
     const member = await getAuthMember(request, env);
     if (!member) return jsonResponse({ error: 'Authentication required' }, 401);
 
-    const [tasksRes, ticketsRes, reviewsRes] = await Promise.all([
+    const [tasksRes, ticketsRes, reviewsRes, assignedReviewsRes] = await Promise.all([
       env.DB.prepare(`
-        SELECT t.*, m.name as assignee_name, m.handle as assignee_handle
-        FROM tasks t LEFT JOIN members m ON t.assignee_id = m.id
+        SELECT t.*, m.name as assignee_name, m.handle as assignee_handle,
+               rm.name as reviewer_name, rm.handle as reviewer_handle
+        FROM tasks t
+        LEFT JOIN members m ON t.assignee_id = m.id
+        LEFT JOIN members rm ON t.reviewer_id = rm.id
         ORDER BY t.id DESC
       `).all(),
       env.DB.prepare(`
@@ -59,6 +62,12 @@ export async function handleTaskRoutes(ctx) {
         FROM ticket_reviews tr
         LEFT JOIN members m ON tr.reviewer_id = m.id
         ORDER BY tr.id ASC
+      `).all().catch(() => ({ results: [] })),
+      env.DB.prepare(`
+        SELECT d.*, m.name as reviewer_name, m.handle as reviewer_handle
+        FROM task_review_decisions d
+        LEFT JOIN members m ON d.reviewer_id = m.id
+        ORDER BY d.id DESC
       `).all().catch(() => ({ results: [] }))
     ]);
 
@@ -84,11 +93,25 @@ export async function handleTaskRoutes(ctx) {
       }
     }
 
-    const tasks = (tasksRes.results || []).map(t => ({
-      ...t,
-      commit_links: parseCommitLinks(t.commit_links),
-      verification: latestTicketByTask.get(t.id) || null
-    }));
+    const assignedReviewsByTask = new Map();
+    for (const d of (assignedReviewsRes.results || [])) {
+      if (!assignedReviewsByTask.has(d.task_id)) assignedReviewsByTask.set(d.task_id, []);
+      assignedReviewsByTask.get(d.task_id).push(d);
+    }
+
+    const tasks = (tasksRes.results || []).map(t => {
+      let acceptance = [];
+      if (t.acceptance_json) {
+        try { acceptance = JSON.parse(t.acceptance_json); } catch {}
+      }
+      return {
+        ...t,
+        acceptance,
+        commit_links: parseCommitLinks(t.commit_links),
+        verification: latestTicketByTask.get(t.id) || null,
+        review_history: assignedReviewsByTask.get(t.id) || []
+      };
+    });
 
     return jsonResponse({ tasks });
   }
@@ -98,11 +121,13 @@ export async function handleTaskRoutes(ctx) {
     if (!member) return jsonResponse({ error: 'Authentication required' }, 401);
     const activeTicket = member.is_host ? null : await hasActiveApprovedTicket(env, member.id, ['elevated_host_temp', 'task_admin']);
     if (!member.is_host && !activeTicket) return jsonResponse({ error: 'Only Team Host can create sprint tasks' }, 403);
-    const body = await request.json();
+    const body = await request.json().catch(() => ({}));
     const { title, description, track, assignee_id, deadline } = body;
+    const cleanTitle = String(title || '').trim();
+    if (!cleanTitle) return jsonResponse({ error: 'Task title is required.' }, 400);
     const res = await env.DB.prepare(
       "INSERT INTO tasks (title, description, track, assignee_id, status, deadline, version, updated_at) VALUES (?, ?, ?, ?, 'TODO', ?, 1, datetime('now'))"
-    ).bind(title, description || '', track || 'general', assignee_id || null, deadline || null).run();
+    ).bind(cleanTitle, description || '', track || 'general', assignee_id || null, deadline || null).run();
     await logAudit(env, member.handle, 'TASK_CREATE', 'tasks', `Task #${res.meta?.last_row_id} created`);
     return jsonResponse({ success: true, taskId: res.meta?.last_row_id }, 201);
   }
@@ -125,6 +150,12 @@ export async function handleTaskRoutes(ctx) {
     const commitLinksNorm = normalizeCommitLinksInput(commit_links);
     if (commitLinksNorm.error) {
       return jsonResponse({ error: commitLinksNorm.error }, 400);
+    }
+
+    if (status === 'COMPLETED' && existing.reviewer_id) {
+      return jsonResponse({
+        error: 'Assigned Reviewer Required: This task can only be marked COMPLETED by its assigned reviewer.'
+      }, 403);
     }
 
     if (status === 'COMPLETED' && !member.is_host) {

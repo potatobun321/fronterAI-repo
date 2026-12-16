@@ -3,6 +3,7 @@ import { api } from '../api';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { Modal } from './Modal';
+import { ConfirmModal } from './ConfirmModal';
 import { Video, Calendar, Plus, ExternalLink, Radio, Trash2, Square, Pencil } from 'lucide-react';
 import { formatISTDateTime } from '../utils/time';
 
@@ -11,6 +12,9 @@ export function CallRoomView() {
   const toast = useToast();
   const [meetingData, setMeetingData] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [deleteTargetEventId, setDeleteTargetEventId] = useState(null);
   const [isScheduleModalOpen, setIsScheduleModalOpen] = useState(false);
   const [editingSlot, setEditingSlot] = useState(null);
   const [slotNameInput, setSlotNameInput] = useState('');
@@ -28,8 +32,10 @@ export function CallRoomView() {
     try {
       const res = await api.getMeetings();
       setMeetingData(res);
+      setLoadError(null);
     } catch (e) {
       console.error('Failed to load meetings:', e);
+      setLoadError(e.message || 'Failed to load meetings');
     } finally {
       setLoading(false);
     }
@@ -44,8 +50,9 @@ export function CallRoomView() {
 
   const handleScheduleMeeting = async (e) => {
     e.preventDefault();
-    if (!title.trim() || !eventDate) return;
+    if (!title.trim() || !eventDate || submitting) return;
 
+    setSubmitting(true);
     try {
       await api.createMeeting({
         title: title.trim(),
@@ -62,6 +69,8 @@ export function CallRoomView() {
       await loadMeetings();
     } catch (err) {
       toast.error(`Failed to schedule meeting: ${err.message}`);
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -85,7 +94,10 @@ export function CallRoomView() {
     }
   };
 
-  const handleDeleteEvent = async (eventId) => {
+  const handleDeleteEvent = async () => {
+    if (!deleteTargetEventId) return;
+    const eventId = deleteTargetEventId;
+    setDeleteTargetEventId(null);
     try {
       await api.deleteCalendarEvent(eventId);
       toast.info('Event deleted');
@@ -132,6 +144,11 @@ export function CallRoomView() {
 
       {loading ? (
         <div style={{ padding: '40px', textAlign: 'center', color: 'var(--text-muted)' }}>Loading bridge slots...</div>
+      ) : loadError ? (
+        <div className="card" style={{ padding: '24px', textAlign: 'center', color: 'var(--google-red)' }}>
+          <div style={{ marginBottom: '10px' }}>Failed to load meetings: {loadError}</div>
+          <button className="btn btn-secondary" onClick={loadMeetings}>Retry</button>
+        </div>
       ) : (
         <>
           {liveEvent && (
@@ -269,7 +286,7 @@ export function CallRoomView() {
                                 Go Live
                               </button>
                             )}
-                            <button className="btn-icon" style={{ color: 'var(--google-red)', padding: '4px' }} onClick={() => handleDeleteEvent(ev.id)} title="Delete event">
+                            <button className="btn-icon" style={{ color: 'var(--google-red)', padding: '4px' }} onClick={() => setDeleteTargetEventId(ev.id)} title="Delete event" aria-label="Delete event">
                               <Trash2 size={14} />
                             </button>
                           </div>
@@ -298,12 +315,14 @@ export function CallRoomView() {
         title="Schedule Team Sync (Host Only)"
         footer={
           <>
-            <button className="btn btn-secondary" onClick={() => setIsScheduleModalOpen(false)}>Cancel</button>
-            <button className="btn btn-primary" onClick={handleScheduleMeeting}>Publish Event</button>
+            <button type="button" className="btn btn-secondary" onClick={() => setIsScheduleModalOpen(false)}>Cancel</button>
+            <button type="submit" form="scheduleForm" className="btn btn-primary" disabled={submitting}>
+              {submitting ? 'Publishing...' : 'Publish Event'}
+            </button>
           </>
         }
       >
-        <form onSubmit={handleScheduleMeeting} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+        <form id="scheduleForm" onSubmit={handleScheduleMeeting} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
           <div className="form-group">
             <label>Meeting Title *</label>
             <input
@@ -405,6 +424,15 @@ export function CallRoomView() {
           </div>
         </form>
       </Modal>
+      <ConfirmModal
+        isOpen={Boolean(deleteTargetEventId)}
+        onClose={() => setDeleteTargetEventId(null)}
+        onConfirm={handleDeleteEvent}
+        title="Delete Scheduled Event"
+        message="Are you sure you want to permanently delete this scheduled event?"
+        confirmText="Delete Event"
+        isDestructive
+      />
     </div>
   );
 }

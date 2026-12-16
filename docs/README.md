@@ -1,5 +1,8 @@
 # Frontier AI — Technical Documentation Suite
 
+> [!NOTE]
+> **Historical Chapters Notice:** Chapters `01`–`07`, `HANDOVER_GUIDE.md`, and `PRESENTATION_SPEAKER_SCRIPT.md` describe the earlier Node.js (`server.js` / port `3030`) prototype prior to the React + Vite + Cloudflare Workers/D1 migration. See the root [README.md](../README.md) for current setup and local sandbox commands.
+
 Welcome to the Frontier AI technical documentation suite. This documentation provides an in-depth breakdown of the architecture, security mechanisms, task engines, cryptographic protocols, meeting infrastructure, and deployment roadmap.
 
 ---
@@ -23,12 +26,15 @@ Welcome to the Frontier AI technical documentation suite. This documentation pro
 
 ---
 
-## Quick Reference: Running the System
+## Quick Reference: Running the Current System
 
 ```bash
-# 1. Start the local prototype server (runs at http://localhost:3030)
-npm start
+# 1. Start the isolated local Cloudflare Worker + Vite sandbox (Vite on http://localhost:5173)
+npm run dev:sandbox
 
-# 2. Run the 17-point automated verification & security test suite
-node test_prototype.js
+# 2. Seed synthetic local accounts and a sample task
+npm run seed:sandbox
+
+# 3. Run syntax checks, Vite build, and the automated Worker + D1 verification suite
+npm run check
 ```

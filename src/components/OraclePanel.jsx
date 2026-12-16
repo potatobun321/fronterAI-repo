@@ -3,22 +3,14 @@ import { api } from '../api';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { Sparkles, X, Send, Play, CheckCircle, RotateCcw, Trash2 } from 'lucide-react';
+import { ChatMarkdown } from './ChatMarkdown';
+import { parseActionFromContent } from '../utils/ai';
 
 const WELCOME_MSG = {
   id: 1,
   role: 'model',
-  text: "Hello. I am Xenon Oracle. I can summarize sprint health, prepare task actions, and look up team directory details. How can I assist you?"
+  text: "Hello. I am Oracle. I can summarize sprint health, prepare task actions, and look up team directory details. How can I assist you?"
 };
-
-function parseActionFromContent(text) {
-  const match = (text || '').match(/```action\s*([\s\S]*?)```/);
-  if (!match) return null;
-  try {
-    return JSON.parse(match[1].trim());
-  } catch {
-    return null;
-  }
-}
 
 export function OraclePanel({ isOpen, onClose }) {
   const { currentUser } = useAuth();
@@ -26,6 +18,7 @@ export function OraclePanel({ isOpen, onClose }) {
   const [messages, setMessages] = useState([WELCOME_MSG]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
+  const [executingMsgId, setExecutingMsgId] = useState(null);
   const [threadId, setThreadId] = useState(null);
   const [historyLoadedForUser, setHistoryLoadedForUser] = useState(null);
   const [executedActions, setExecutedActions] = useState({});
@@ -131,6 +124,8 @@ export function OraclePanel({ isOpen, onClose }) {
   };
 
   const handleExecuteAction = async (msgId, actionObj) => {
+    if (executingMsgId === msgId) return;
+    setExecutingMsgId(msgId);
     try {
       const actionName = actionObj.action;
       const payload = { ...actionObj };
@@ -143,15 +138,17 @@ export function OraclePanel({ isOpen, onClose }) {
       toast.success(successMsg);
     } catch (err) {
       toast.error(`Action failed: ${err.message}`);
+    } finally {
+      setExecutingMsgId(null);
     }
   };
 
   return (
-    <div className={`oracle-drawer ${isOpen ? '' : 'closed'}`}>
+    <div className={`oracle-drawer ${isOpen ? '' : 'closed'}`} aria-hidden={!isOpen} inert={!isOpen ? '' : undefined}>
       <div className="oracle-header">
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
           <Sparkles size={18} style={{ color: 'var(--google-blue)' }} />
-          <span style={{ fontWeight: 600, fontSize: '0.98rem' }}>Xenon Oracle</span>
+          <span style={{ fontWeight: 600, fontSize: '0.98rem' }}>Oracle</span>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
           <button className="btn-icon" onClick={handleNewChat} title="New conversation" aria-label="New conversation">
@@ -174,9 +171,7 @@ export function OraclePanel({ isOpen, onClose }) {
             key={msg.id}
             className={`chat-bubble ${msg.role === 'user' ? 'chat-bubble-user' : 'chat-bubble-model'}`}
           >
-            <div style={{ whiteSpace: 'pre-wrap' }}>
-              {msg.text.replace(/```action[\s\S]*?```/g, '').trim()}
-            </div>
+            <ChatMarkdown text={msg.text} />
 
             {/* Interactive Action Card */}
             {msg.action && (
@@ -196,15 +191,17 @@ export function OraclePanel({ isOpen, onClose }) {
                   {msg.action.title && <div><strong>Title:</strong> {msg.action.title}</div>}
                   {msg.action.status && <div><strong>Status:</strong> {msg.action.status}</div>}
                   {msg.action.receiver && <div><strong>To:</strong> @{msg.action.receiver}</div>}
+                  {Array.isArray(msg.action.steps) && <div><strong>Steps:</strong> {msg.action.steps.map(s => s.action).join(' → ')}</div>}
                 </div>
 
                 {!executedActions[msg.id] ? (
                   <button
                     className="btn btn-primary"
                     style={{ width: '100%', padding: '6px 12px', fontSize: '0.78rem' }}
+                    disabled={executingMsgId === msg.id}
                     onClick={() => handleExecuteAction(msg.id, msg.action)}
                   >
-                    <Play size={12} /> Confirm & Execute
+                    <Play size={12} /> {executingMsgId === msg.id ? 'Executing...' : 'Confirm & Execute'}
                   </button>
                 ) : (
                   <div style={{ fontSize: '0.75rem', color: 'var(--google-green)', fontWeight: 500 }}>

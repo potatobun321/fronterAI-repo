@@ -6,11 +6,11 @@ export function Sidebar({ currentView, onChangeView, taskCount = 0, pendingCount
   const { currentUser, isHost } = useAuth();
 
   const navItems = [
-    { id: 'command', label: 'Command', icon: Sparkles },
+    { id: 'command', label: 'Chat', icon: Sparkles },
     { id: 'tasks', label: 'Tasks', icon: Kanban, badge: taskCount },
     { id: 'callroom', label: 'Call Room', icon: Video },
     { id: 'voting', label: 'Peer Review', icon: Vote },
-    { id: 'peers', label: 'Team & Peers', icon: Users, badge: pendingCount, alertBadge: pendingCount > 0 },
+    { id: 'peers', label: 'Team & Peers', icon: Users, badge: pendingCount },
     { id: 'settings', label: isHost ? 'Verifier & Audit' : 'Sprint Verifier', icon: Settings }
   ];
 

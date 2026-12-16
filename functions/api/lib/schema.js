@@ -161,6 +161,16 @@ export async function ensureSchema(env) {
       member_id INTEGER PRIMARY KEY,
       memory_data TEXT NOT NULL DEFAULT '{}',
       updated_at TEXT NOT NULL
+    )`,
+    `CREATE TABLE IF NOT EXISTS task_review_decisions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      task_id INTEGER NOT NULL,
+      reviewer_id INTEGER NOT NULL,
+      submission_version INTEGER NOT NULL,
+      artifact_url TEXT,
+      decision TEXT NOT NULL,
+      notes TEXT,
+      created_at TEXT NOT NULL
     )`
   ];
 
@@ -202,13 +212,23 @@ export async function ensureSchema(env) {
     'ALTER TABLE audit_events ADD COLUMN entry_hash TEXT',
     'ALTER TABLE access_tickets ADD COLUMN task_id INTEGER',
     'ALTER TABLE access_tickets ADD COLUMN required_approvals INTEGER NOT NULL DEFAULT 2',
-    'ALTER TABLE tasks ADD COLUMN commit_links TEXT'
+    'ALTER TABLE tasks ADD COLUMN commit_links TEXT',
+    'ALTER TABLE tasks ADD COLUMN import_week_id TEXT',
+    'ALTER TABLE tasks ADD COLUMN import_task_key TEXT',
+    'ALTER TABLE tasks ADD COLUMN reviewer_id INTEGER',
+    'ALTER TABLE tasks ADD COLUMN acceptance_json TEXT',
+    'ALTER TABLE tasks ADD COLUMN baseline_json TEXT'
   ];
   for (const sql of alterColumns) {
     try {
       await env.DB.prepare(sql).run();
     } catch (e) { }
   }
+  try {
+    await env.DB.prepare(
+      'CREATE UNIQUE INDEX IF NOT EXISTS idx_tasks_import_key ON tasks(import_week_id, import_task_key) WHERE import_week_id IS NOT NULL AND import_task_key IS NOT NULL'
+    ).run();
+  } catch (e) { }
 
   const hostEmail = (env && env.HOST_EMAIL) ? env.HOST_EMAIL.toLowerCase().trim() : null;
   const hostGithubId = (env && env.HOST_GITHUB_ID) ? Number(env.HOST_GITHUB_ID) : null;

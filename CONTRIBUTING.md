@@ -40,10 +40,11 @@ git checkout -b feature/your-feature-name
 ```
 
 ### Step 3: Implement, Test & Verify
-Ensure code passes syntax verification before committing:
+Ensure syntax checks, production build, and tests pass before committing (see [README.md](README.md) for full local sandbox setup):
 ```bash
-node --check public/app.js
-node --check functions/api/[[catchall]].js
+npm run lint:syntax
+npm run build
+npm test
 ```
 
 ### Step 4: Commit with Conventional Commits

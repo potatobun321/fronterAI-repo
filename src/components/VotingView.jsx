@@ -66,6 +66,9 @@ export function VotingView() {
   useEffect(() => {
     loadVoting();
     loadTasks();
+    const onWorkspaceUpdate = () => { loadVoting(); loadTasks(); };
+    window.addEventListener('frontier:workspace-updated', onWorkspaceUpdate);
+    return () => window.removeEventListener('frontier:workspace-updated', onWorkspaceUpdate);
   }, []);
 
   const handleClaimToken = async () => {

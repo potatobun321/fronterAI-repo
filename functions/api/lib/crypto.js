@@ -1,10 +1,13 @@
 import { isLocalHostname } from './http.js';
 
 export async function hmacSha256(secret, message) {
+  if (!secret || typeof secret !== 'string') {
+    throw new Error('HMAC secret is required.');
+  }
   const enc = new TextEncoder();
   const key = await crypto.subtle.importKey(
     'raw',
-    enc.encode(secret || 'default-secret-32-chars-minimum-key!'),
+    enc.encode(secret),
     { name: 'HMAC', hash: 'SHA-256' },
     false,
     ['sign']
