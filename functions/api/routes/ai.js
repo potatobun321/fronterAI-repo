@@ -606,7 +606,7 @@ async function executeSingleAiAction(env, member, actionType, payload) {
     if (actionType === 'UPDATE_TASK_STATUS') {
       const taskId = parseInt(payload.task_id, 10);
       if (!taskId) return jsonResponse({ error: 'Task ID required.' }, 400);
-      const task = await env.DB.prepare('SELECT id, assignee_id FROM tasks WHERE id = ?').bind(taskId).first();
+      const task = await env.DB.prepare('SELECT id, assignee_id, reviewer_id FROM tasks WHERE id = ?').bind(taskId).first();
       if (!task) return jsonResponse({ error: 'Task not found.' }, 404);
       if (!isHostMember(member) && task.assignee_id !== member.id) {
         return jsonResponse({ error: 'Forbidden: You can only update tasks assigned to you.' }, 403);
@@ -615,6 +615,12 @@ async function executeSingleAiAction(env, member, actionType, payload) {
       const allowed = ['TODO', 'IN_PROGRESS', 'REVIEW', 'COMPLETED'];
       const newStatus = (payload.status || '').toUpperCase();
       if (!allowed.includes(newStatus)) return jsonResponse({ error: 'Invalid status.' }, 400);
+
+      if (newStatus === 'COMPLETED' && task.reviewer_id) {
+        return jsonResponse({
+          error: 'Assigned Reviewer Required: This task can only be completed by its assigned reviewer.'
+        }, 403);
+      }
 
       if (newStatus === 'COMPLETED' && !isHostMember(member)) {
         const verifiedTicket = await env.DB.prepare(

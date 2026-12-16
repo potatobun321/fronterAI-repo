@@ -8,6 +8,7 @@ import { handleAuthRoutes } from './routes/auth.js';
 import { handleDashboardRoutes } from './routes/dashboard.js';
 import { handleMemberRoutes } from './routes/members.js';
 import { handleTaskRoutes } from './routes/tasks.js';
+import { handlePlanRoutes } from './routes/plans.js';
 import { handleMeetingRoutes } from './routes/meetings.js';
 import { handleVotingRoutes } from './routes/voting.js';
 import { handleTaskletRoutes } from './routes/tasklets.js';
@@ -18,6 +19,7 @@ const ROUTE_HANDLERS = [
   handleAuthRoutes,
   handleDashboardRoutes,
   handleMemberRoutes,
+  handlePlanRoutes,
   handleTaskRoutes,
   handleMeetingRoutes,
   handleVotingRoutes,

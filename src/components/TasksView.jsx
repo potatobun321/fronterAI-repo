@@ -4,7 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { Modal } from './Modal';
 import { ConfirmModal } from './ConfirmModal';
-import { Plus, Clock, AlertCircle, ExternalLink, Trash2 } from 'lucide-react';
+import { Plus, Clock, AlertCircle, ExternalLink, Trash2, Upload } from 'lucide-react';
 import { normalizeExternalUrl } from '../utils/url';
 
 export function TasksView() {
@@ -38,6 +38,15 @@ export function TasksView() {
   const [commitLinksText, setCommitLinksText] = useState('');
   const [reviewFeedback, setReviewFeedback] = useState('');
   const [reviewSubmitting, setReviewSubmitting] = useState(false);
+
+  // Weekly Plan Importer & Assigned Reviewer states
+  const [isImportModalOpen, setIsImportModalOpen] = useState(false);
+  const [importMarkdown, setImportMarkdown] = useState('');
+  const [importPreview, setImportPreview] = useState(null);
+  const [importErrors, setImportErrors] = useState([]);
+  const [importLoading, setImportLoading] = useState(false);
+  const [assignedReviewNotes, setAssignedReviewNotes] = useState('');
+  const [assignedReviewSubmitting, setAssignedReviewSubmitting] = useState(false);
 
   const loadTasks = async () => {
     try {
@@ -175,6 +184,68 @@ export function TasksView() {
     }
   };
 
+  const handlePreviewImport = async () => {
+    if (!importMarkdown.trim() || importLoading) return;
+    setImportLoading(true);
+    setImportErrors([]);
+    setImportPreview(null);
+    try {
+      const res = await api.previewPlanImport(importMarkdown);
+      setImportPreview(res);
+    } catch (err) {
+      if (Array.isArray(err.data?.errors) && err.data.errors.length > 0) {
+        setImportErrors(err.data.errors);
+      } else {
+        setImportErrors([{ field: 'plan', message: err.message || 'Preview failed' }]);
+      }
+    } finally {
+      setImportLoading(false);
+    }
+  };
+
+  const handleCommitImport = async () => {
+    if (!importMarkdown.trim() || importLoading) return;
+    setImportLoading(true);
+    setImportErrors([]);
+    try {
+      const res = await api.commitPlanImport(importMarkdown);
+      toast.success(res.message || 'Weekly plan imported');
+      setIsImportModalOpen(false);
+      setImportMarkdown('');
+      setImportPreview(null);
+      window.dispatchEvent(new CustomEvent('frontier:workspace-updated'));
+      await loadTasks();
+    } catch (err) {
+      toast.error(err.message || 'Import commit failed');
+      if (Array.isArray(err.data?.errors)) setImportErrors(err.data.errors);
+    } finally {
+      setImportLoading(false);
+    }
+  };
+
+  const handleAssignedReview = async (decision) => {
+    if (!selectedTask || assignedReviewSubmitting) return;
+    setAssignedReviewSubmitting(true);
+    try {
+      const res = await api.submitAssignedTaskReview(
+        selectedTask.id,
+        decision,
+        assignedReviewNotes.trim(),
+        selectedTask.version
+      );
+      toast.success(res.decision === 'APPROVED' ? 'Deliverable approved & completed' : 'Changes requested — returned to In Progress');
+      setIsUpdateModalOpen(false);
+      setSelectedTask(null);
+      setAssignedReviewNotes('');
+      window.dispatchEvent(new CustomEvent('frontier:workspace-updated'));
+      await loadTasks();
+    } catch (err) {
+      toast.error(err.message || 'Review submission failed');
+    } finally {
+      setAssignedReviewSubmitting(false);
+    }
+  };
+
   const isCompletedLockedForMember = Boolean(
     !isHost && selectedTask && selectedTask.status === 'COMPLETED' && selectedTask.verification?.status !== 'APPROVED'
   );
@@ -182,12 +253,13 @@ export function TasksView() {
     isHost || (currentUser && selectedTask && selectedTask.assignee_id === currentUser.id && !isCompletedLockedForMember)
   );
   const canSelectCompleted = Boolean(
-    isHost || selectedTask?.verification?.status === 'APPROVED'
+    !selectedTask?.reviewer_id && (isHost || selectedTask?.verification?.status === 'APPROVED')
   );
 
   // Filter tasks
   const filteredTasks = tasks.filter(t => {
     if (mode === 'mine' && currentUser && t.assignee_id !== currentUser.id) return false;
+    if (mode === 'reviews' && currentUser && t.reviewer_id !== currentUser.id) return false;
     if (filterTrack !== 'all' && t.track !== filterTrack) return false;
     return true;
   });
@@ -259,15 +331,41 @@ export function TasksView() {
                 color: mode === 'mine' ? 'var(--google-blue-text)' : 'var(--text-secondary)'
               }}
             >
-              Mine
+              My work
+            </button>
+            <button
+              onClick={() => setMode('reviews')}
+              style={{
+                padding: '4px 12px',
+                borderRadius: 'var(--radius-pill)',
+                border: 'none',
+                fontSize: '0.78rem',
+                cursor: 'pointer',
+                background: mode === 'reviews' ? 'var(--google-blue-container)' : 'transparent',
+                color: mode === 'reviews' ? 'var(--google-blue-text)' : 'var(--text-secondary)'
+              }}
+            >
+              My reviews
             </button>
           </div>
 
-          {/* Host Only Allot Task */}
+          {/* Host Only Import & Allot Task */}
           {isHost && (
-            <button className="btn btn-primary" onClick={() => setIsAllotModalOpen(true)}>
-              <Plus size={16} /> Allot Task
-            </button>
+            <>
+              <button
+                className="btn btn-secondary"
+                onClick={() => {
+                  setImportPreview(null);
+                  setImportErrors([]);
+                  setIsImportModalOpen(true);
+                }}
+              >
+                <Upload size={15} /> Import Plan
+              </button>
+              <button className="btn btn-primary" onClick={() => setIsAllotModalOpen(true)}>
+                <Plus size={16} /> Allot Task
+              </button>
+            </>
           )}
         </div>
       </div>
@@ -492,8 +590,11 @@ export function TasksView() {
             fontSize: '0.8rem',
             lineHeight: 1.45
           }}>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px', color: 'var(--text-muted)', marginBottom: selectedTask.description ? '6px' : 0 }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px', color: 'var(--text-muted)', marginBottom: (selectedTask.description || selectedTask.acceptance?.length > 0) ? '6px' : 0 }}>
               <span>Owner: <strong style={{ color: 'var(--text-primary)' }}>@{selectedTask.assignee_handle || 'unassigned'}</strong></span>
+              {selectedTask.reviewer_handle && (
+                <span>Reviewer: <strong style={{ color: 'var(--text-primary)' }}>@{selectedTask.reviewer_handle}</strong></span>
+              )}
               <span>Track: <strong style={{ color: 'var(--text-primary)' }}>{selectedTask.track}</strong></span>
               {selectedTask.deadline && (
                 <span>Due: <strong style={{ color: 'var(--text-primary)' }}>{selectedTask.deadline}</strong></span>
@@ -501,6 +602,16 @@ export function TasksView() {
             </div>
             {selectedTask.description && (
               <div style={{ color: 'var(--text-secondary)', whiteSpace: 'pre-wrap' }}>{selectedTask.description}</div>
+            )}
+            {selectedTask.acceptance?.length > 0 && (
+              <div style={{ marginTop: '8px', paddingTop: '8px', borderTop: '1px solid var(--border-subtle)' }}>
+                <div style={{ fontWeight: 600, fontSize: '0.76rem', marginBottom: '4px' }}>Acceptance Criteria:</div>
+                <ul style={{ margin: 0, paddingLeft: '18px', color: 'var(--text-secondary)', fontSize: '0.76rem' }}>
+                  {selectedTask.acceptance.map((item, idx) => (
+                    <li key={idx}>{item}</li>
+                  ))}
+                </ul>
+              </div>
             )}
           </div>
         )}
@@ -627,6 +738,68 @@ export function TasksView() {
           </div>
         </form>
 
+        {selectedTask?.reviewer_id && (
+          <div style={{ marginTop: '16px', paddingTop: '14px', borderTop: '1px solid var(--border-subtle)', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span style={{ fontWeight: 600, fontSize: '0.84rem' }}>
+                Assigned Reviewer: @{selectedTask.reviewer_handle || selectedTask.reviewer_name}
+              </span>
+              <span style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
+                v{selectedTask.version}
+              </span>
+            </div>
+
+            {selectedTask.review_history?.length > 0 && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                {selectedTask.review_history.map(rv => (
+                  <div key={rv.id} style={{ padding: '8px 10px', borderRadius: 'var(--radius-sm)', background: 'var(--bg-surface-elevated)', fontSize: '0.78rem' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 600 }}>
+                      <span>@{rv.reviewer_handle || rv.reviewer_name} (v{rv.submission_version})</span>
+                      <span style={{ color: rv.decision === 'APPROVED' ? 'var(--google-green)' : 'var(--google-red)' }}>
+                        {rv.decision === 'APPROVED' ? 'Approved' : 'Changes Requested'}
+                      </span>
+                    </div>
+                    {rv.notes && <div style={{ color: 'var(--text-secondary)', marginTop: '4px' }}>{rv.notes}</div>}
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {selectedTask.status === 'REVIEW' && currentUser && selectedTask.reviewer_id === currentUser.id && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', padding: '10px', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-default)' }}>
+                <label style={{ fontSize: '0.78rem', fontWeight: 600 }}>Assigned Reviewer Verdict</label>
+                <textarea
+                  className="form-textarea"
+                  rows={2}
+                  value={assignedReviewNotes}
+                  onChange={e => setAssignedReviewNotes(e.target.value)}
+                  placeholder="Write what you checked (required if requesting changes)..."
+                />
+                <div style={{ display: 'flex', gap: '8px' }}>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    style={{ flex: 1, fontSize: '0.78rem' }}
+                    disabled={assignedReviewSubmitting}
+                    onClick={() => handleAssignedReview('APPROVED')}
+                  >
+                    Approve & Complete
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    style={{ flex: 1, fontSize: '0.78rem', color: 'var(--google-red)' }}
+                    disabled={assignedReviewSubmitting}
+                    onClick={() => handleAssignedReview('CHANGES_REQUESTED')}
+                  >
+                    Request Changes
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
         {selectedTask?.verification && (
           <div style={{ marginTop: '16px', paddingTop: '14px', borderTop: '1px solid var(--border-subtle)', display: 'flex', flexDirection: 'column', gap: '10px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -705,6 +878,106 @@ export function TasksView() {
         confirmText="Delete Task"
         isDestructive={true}
       />
+
+      {/* Host-Only Weekly Plan Importer Modal */}
+      <Modal
+        isOpen={isImportModalOpen}
+        onClose={() => setIsImportModalOpen(false)}
+        title="Import Weekly Plan (frontier-plan)"
+        footer={
+          <>
+            <button type="button" className="btn btn-secondary" onClick={() => setIsImportModalOpen(false)}>Close</button>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              disabled={importLoading || !importMarkdown.trim()}
+              onClick={handlePreviewImport}
+            >
+              {importLoading ? 'Checking...' : 'Preview Plan'}
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={importLoading || !importPreview || importPreview.summary?.changed > 0}
+              onClick={handleCommitImport}
+            >
+              Confirm Import
+            </button>
+          </>
+        }
+      >
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+            <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+              Paste a weekly Markdown note containing one fenced <code>```frontier-plan</code> JSON block, or upload a <code>.md</code> file.
+            </span>
+            <label className="btn btn-secondary" style={{ padding: '4px 10px', fontSize: '0.75rem', cursor: 'pointer' }}>
+              Upload .md
+              <input
+                type="file"
+                accept=".md,text/markdown,text/plain"
+                style={{ display: 'none' }}
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (!file) return;
+                  const reader = new FileReader();
+                  reader.onload = () => {
+                    setImportMarkdown(String(reader.result || ''));
+                    setImportPreview(null);
+                    setImportErrors([]);
+                  };
+                  reader.readAsText(file);
+                }}
+              />
+            </label>
+          </div>
+
+          <textarea
+            className="form-textarea"
+            rows={7}
+            value={importMarkdown}
+            onChange={e => {
+              setImportMarkdown(e.target.value);
+              setImportPreview(null);
+              setImportErrors([]);
+            }}
+            placeholder="Paste weekly Markdown note here..."
+            style={{ fontFamily: 'var(--font-mono)', fontSize: '0.76rem' }}
+          />
+
+          {importErrors.length > 0 && (
+            <div style={{ padding: '10px 12px', borderRadius: 'var(--radius-sm)', background: 'var(--google-red-container)', color: 'var(--google-red-text)', fontSize: '0.78rem', display: 'flex', flexDirection: 'column', gap: '4px' }}>
+              <strong>Validation Errors:</strong>
+              {importErrors.map((err, i) => (
+                <div key={i}>
+                  {err.taskId ? `[${err.taskId}] ` : ''}{err.field ? `${err.field}: ` : ''}{err.message}
+                </div>
+              ))}
+            </div>
+          )}
+
+          {importPreview && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', maxHeight: '220px', overflowY: 'auto' }}>
+              <div style={{ fontSize: '0.8rem', fontWeight: 600 }}>
+                Week {importPreview.week_id}: {importPreview.summary.new} new · {importPreview.summary.unchanged} unchanged · {importPreview.summary.changed} changed
+              </div>
+              {importPreview.cards.map(c => (
+                <div key={c.id} style={{ padding: '8px 10px', borderRadius: 'var(--radius-sm)', background: 'var(--bg-surface-elevated)', border: `1px solid ${c.state === 'changed' ? 'var(--google-red)' : 'var(--border-subtle)'}`, fontSize: '0.76rem' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 600 }}>
+                    <span>{c.id}: {c.title}</span>
+                    <span style={{ textTransform: 'uppercase', color: c.state === 'new' ? 'var(--google-green)' : c.state === 'changed' ? 'var(--google-red)' : 'var(--text-muted)' }}>
+                      {c.state}
+                    </span>
+                  </div>
+                  <div style={{ color: 'var(--text-muted)', marginTop: '2px' }}>
+                    Owner: {c.owner} · Reviewer: {c.reviewer} · Due: {c.review_due}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </Modal>
     </div>
   );
 }
