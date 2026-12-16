@@ -1,11 +1,13 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { Sun, Moon, Sparkles, User, LogOut, ShieldCheck, ChevronDown, Menu, Search } from 'lucide-react';
+import { isLocalhostClient } from '../utils/url';
 
 export function Header({ onToggleOracle, isOracleOpen, onToggleSidebar, isSidebarCollapsed, onOpenCommandPalette, currentView }) {
-  const { currentUser, isHost, theme, toggleTheme, logout } = useAuth();
+  const { currentUser, isHost, members, theme, toggleTheme, loginAs, logout } = useAuth();
   const [showUserMenu, setShowUserMenu] = useState(false);
   const menuRef = useRef(null);
+  const isLocalhost = isLocalhostClient();
 
   useEffect(() => {
     const handleClickOutside = (e) => {
