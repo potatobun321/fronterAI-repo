@@ -89,8 +89,8 @@ export const api = {
     request(`/api/tasks/${taskId}/review`, { method: 'POST', body: JSON.stringify({ decision, notes, submission_version }) }),
   previewPlanImport: (markdown) =>
     request('/api/plans/import/preview', { method: 'POST', body: JSON.stringify({ markdown }) }),
-  commitPlanImport: (markdown) =>
-    request('/api/plans/import/commit', { method: 'POST', body: JSON.stringify({ markdown }) }),
+  commitPlanImport: (markdown, trackOverrides = {}) =>
+    request('/api/plans/import/commit', { method: 'POST', body: JSON.stringify({ markdown, trackOverrides }) }),
 
   // Meetings & Calendar
   getMeetings: async () => {

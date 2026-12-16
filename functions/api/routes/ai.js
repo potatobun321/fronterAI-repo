@@ -1,6 +1,17 @@
 import { jsonResponse } from '../lib/http.js';
 import { getAuthMember, isHostMember, resolveMemberId } from '../lib/auth.js';
 import { logAudit } from '../lib/audit.js';
+import { runAiByPriority } from '../lib/aiRouter.js';
+
+function classifyChatPriority(lowerMsg) {
+  if (/\b(create task|allot|assign|schedule|start voting|close voting|sign off|approve|deny|multi[- ]step|workflow|import)\b/.test(lowerMsg)) {
+    return 'high';
+  }
+  if (lowerMsg.length <= 28 && !/\b(task|sprint|vote|ticket|verify|meeting|who|status)\b/.test(lowerMsg)) {
+    return 'low';
+  }
+  return 'medium';
+}
 
 export async function handleAiRoutes(ctx) {
   const { request, env, pathname, method } = ctx;
@@ -246,197 +257,73 @@ When performing or preparing an operational action, output a concise friendly su
 }
 \`\`\``;
 
-    let modelReply = '';
-    let groqDiagnostic = null;
-    const groqKey = env.GROQ_API_KEY ? env.GROQ_API_KEY.trim() : null;
-
-    if (!groqKey) {
-      groqDiagnostic = 'GROQ_API_KEY is not defined in Cloudflare Worker environment variables.';
-    } else {
-      const llmMessages = [{ role: 'system', content: systemPrompt }];
-      for (const turn of dialogueTurns) {
-        llmMessages.push({
-          role: turn.sender_role === 'model' ? 'assistant' : 'user',
-          content: turn.content
-        });
-      }
-
-      const modelsToTry = env.GROQ_MODEL
-        ? env.GROQ_MODEL.split(',').map(m => m.trim()).filter(Boolean)
-        : ['qwen/qwen3.8-27b', 'llama-3.3-70b-versatile', 'llama-3.1-8b-instant'];
-
-      const readTools = [
-        {
-          type: 'function',
-          function: {
-            name: 'get_tasks',
-            description: 'Fetch current sprint tasks filtered optionally by status (TODO, IN_PROGRESS, REVIEW, COMPLETED)',
-            parameters: {
-              type: 'object',
-              properties: {
-                status: { type: 'string', enum: ['TODO', 'IN_PROGRESS', 'REVIEW', 'COMPLETED'] }
-              }
+    const readTools = [
+      {
+        type: 'function',
+        function: {
+          name: 'get_tasks',
+          description: 'Fetch current sprint tasks filtered optionally by status (TODO, IN_PROGRESS, REVIEW, COMPLETED)',
+          parameters: {
+            type: 'object',
+            properties: {
+              status: { type: 'string', enum: ['TODO', 'IN_PROGRESS', 'REVIEW', 'COMPLETED'] }
             }
           }
-        },
-        {
-          type: 'function',
-          function: {
-            name: 'get_voting_summary',
-            description: 'Fetch active voting session and recent closed voting sessions',
-            parameters: { type: 'object', properties: {} }
-          }
-        },
-        {
-          type: 'function',
-          function: {
-            name: 'get_tickets',
-            description: 'Fetch recent 2-Man Rule governance access tickets',
-            parameters: { type: 'object', properties: {} }
-          }
         }
-      ];
-
-      async function runReadTool(name, args = {}) {
-        if (name === 'get_tasks') {
-          const sql = args.status
-            ? 'SELECT t.id, t.title, t.status, t.track, t.deadline, m.name as assignee FROM tasks t LEFT JOIN members m ON t.assignee_id = m.id WHERE t.status = ? ORDER BY t.id DESC LIMIT 20'
-            : 'SELECT t.id, t.title, t.status, t.track, t.deadline, m.name as assignee FROM tasks t LEFT JOIN members m ON t.assignee_id = m.id ORDER BY t.id DESC LIMIT 20';
-          const res = args.status ? await env.DB.prepare(sql).bind(args.status).all() : await env.DB.prepare(sql).all();
-          return JSON.stringify(res.results || []);
+      },
+      {
+        type: 'function',
+        function: {
+          name: 'get_voting_summary',
+          description: 'Fetch active voting session and recent closed voting sessions',
+          parameters: { type: 'object', properties: {} }
         }
-        if (name === 'get_voting_summary') {
-          const res = await env.DB.prepare('SELECT id, title, session_type, status, created_at, closed_at FROM voting_sessions ORDER BY id DESC LIMIT 5').all();
-          return JSON.stringify(res.results || []);
-        }
-        if (name === 'get_tickets') {
-          const res = await env.DB.prepare('SELECT id, title, scope, status, duration_minutes, created_at, expires_at FROM access_tickets ORDER BY id DESC LIMIT 10').all();
-          return JSON.stringify(res.results || []);
-        }
-        return JSON.stringify({ error: 'Unknown tool' });
-      }
-
-      for (const modelName of modelsToTry) {
-        try {
-          const groqRes = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-            method: 'POST',
-            headers: {
-              'Authorization': `Bearer ${groqKey}`,
-              'Content-Type': 'application/json'
-            },
-            body: JSON.stringify({
-              model: modelName,
-              messages: llmMessages,
-              tools: readTools,
-              tool_choice: 'auto',
-              max_tokens: 512,
-              temperature: 0.3
-            })
-          });
-
-          const groqData = await groqRes.json();
-          const msgObj = groqData.choices?.[0]?.message;
-          if (groqRes.ok && msgObj?.tool_calls?.length > 0) {
-            const followUpMsgs = [...llmMessages, msgObj];
-            for (const tc of msgObj.tool_calls.slice(0, 3)) {
-              let parsedArgs = {};
-              try { parsedArgs = JSON.parse(tc.function?.arguments || '{}'); } catch (_) {}
-              const toolResult = await runReadTool(tc.function?.name, parsedArgs);
-              followUpMsgs.push({
-                role: 'tool',
-                tool_call_id: tc.id,
-                content: toolResult
-              });
-            }
-            const followRes = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-              method: 'POST',
-              headers: {
-                'Authorization': `Bearer ${groqKey}`,
-                'Content-Type': 'application/json'
-              },
-              body: JSON.stringify({
-                model: modelName,
-                messages: followUpMsgs,
-                max_tokens: 512,
-                temperature: 0.3
-              })
-            });
-            const followData = await followRes.json();
-            if (followRes.ok && followData.choices?.[0]?.message?.content) {
-              modelReply = followData.choices[0].message.content;
-              break;
-            }
-          } else if (groqRes.ok && msgObj?.content) {
-            modelReply = msgObj.content;
-            break;
-          } else if (groqData.error) {
-            groqDiagnostic = `Groq (${modelName}) Error ${groqRes.status}: ${groqData.error.message || JSON.stringify(groqData.error)}`;
-            console.error('Groq error:', groqData.error);
-          } else {
-            groqDiagnostic = `Groq HTTP ${groqRes.status}`;
-          }
-        } catch (e) {
-          groqDiagnostic = `Groq fetch error: ${e.message}`;
-          console.error('Groq fetch error:', e);
+      },
+      {
+        type: 'function',
+        function: {
+          name: 'get_tickets',
+          description: 'Fetch recent 2-Man Rule governance access tickets',
+          parameters: { type: 'object', properties: {} }
         }
       }
+    ];
+
+    async function runReadTool(name, args = {}) {
+      if (name === 'get_tasks') {
+        const sql = args.status
+          ? 'SELECT t.id, t.title, t.status, t.track, t.deadline, m.name as assignee FROM tasks t LEFT JOIN members m ON t.assignee_id = m.id WHERE t.status = ? ORDER BY t.id DESC LIMIT 20'
+          : 'SELECT t.id, t.title, t.status, t.track, t.deadline, m.name as assignee FROM tasks t LEFT JOIN members m ON t.assignee_id = m.id ORDER BY t.id DESC LIMIT 20';
+        const res = args.status ? await env.DB.prepare(sql).bind(args.status).all() : await env.DB.prepare(sql).all();
+        return JSON.stringify(res.results || []);
+      }
+      if (name === 'get_voting_summary') {
+        const res = await env.DB.prepare('SELECT id, title, session_type, status, created_at, closed_at FROM voting_sessions ORDER BY id DESC LIMIT 5').all();
+        return JSON.stringify(res.results || []);
+      }
+      if (name === 'get_tickets') {
+        const res = await env.DB.prepare('SELECT id, title, scope, status, duration_minutes, created_at, expires_at FROM access_tickets ORDER BY id DESC LIMIT 10').all();
+        return JSON.stringify(res.results || []);
+      }
+      return JSON.stringify({ error: 'Unknown tool' });
     }
 
-    // 2nd-tier free backup: Google Gemini API (if GEMINI_API_KEY or GEMINI_KEY_API is configured)
-    const geminiKey = (env.GEMINI_API_KEY || env.GEMINI_KEY_API || '').trim();
-    if (!modelReply && geminiKey) {
-      try {
-        const geminiModel = (env.GEMINI_MODEL || 'gemini-2.5-flash').trim();
-        const geminiContents = dialogueTurns.map(t => ({
-          role: t.sender_role === 'model' ? 'model' : 'user',
-          parts: [{ text: t.content }]
-        }));
-        const gemRes = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(geminiModel)}:generateContent?key=${encodeURIComponent(geminiKey)}`,
-          {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              systemInstruction: { parts: [{ text: systemPrompt }] },
-              contents: geminiContents,
-              generationConfig: { maxOutputTokens: 512, temperature: 0.3 }
-            })
-          }
-        );
-        const gemData = await gemRes.json();
-        const gemText = gemData?.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('').trim();
-        if (gemRes.ok && gemText) {
-          modelReply = gemText;
-        } else if (gemData?.error) {
-          groqDiagnostic = `${groqDiagnostic || ''} | Gemini Error ${gemRes.status}: ${gemData.error.message || 'unknown'}`;
-        }
-      } catch (e) {
-        groqDiagnostic = `${groqDiagnostic || ''} | Gemini fetch error: ${e.message}`;
-      }
-    }
+    const chatPriority = classifyChatPriority(lower);
+    const aiResult = await runAiByPriority(env, chatPriority, {
+      systemPrompt,
+      dialogueTurns,
+      readTools,
+      runReadTool,
+      maxTokens: 512
+    });
 
-    // 3rd-tier built-in free backup: Cloudflare Workers AI binding
-    if (!modelReply && env.AI) {
-      try {
-        const cfMessages = [
-          { role: 'system', content: systemPrompt },
-          ...dialogueTurns.map(t => ({ role: t.sender_role === 'model' ? 'assistant' : 'user', content: t.content }))
-        ];
-        const cfRes = await env.AI.run('@cf/meta/llama-3.1-8b-instruct', {
-          messages: cfMessages,
-          max_tokens: 512,
-          temperature: 0.3
-        });
-        if (cfRes?.response && String(cfRes.response).trim()) {
-          modelReply = String(cfRes.response).trim();
-        }
-      } catch (e) {
-        groqDiagnostic = `${groqDiagnostic || ''} | Workers AI error: ${e.message}`;
-      }
-    }
+    let modelReply = aiResult.text || '';
+    let aiProvider = aiResult.provider;
 
     if (!modelReply) {
-      if (groqDiagnostic) console.warn('Groq unavailable, using deterministic fallback:', groqDiagnostic);
+      if (aiResult.diagnostics?.length) {
+        console.warn('AI providers unavailable, using deterministic fallback:', aiResult.diagnostics.join(' | '));
+      }
 
       if (lower.includes('member') || lower.includes('team') || lower.includes('who') || lower.includes('roster') || lower.includes('track')) {
         const membersRes = await env.DB.prepare('SELECT name, role, team_track, is_host FROM members WHERE is_allowed = 1').all();
@@ -481,7 +368,7 @@ When performing or preparing an operational action, output a concise friendly su
       }
     } catch (_) {}
 
-    return jsonResponse({ reply: modelReply, threadId: activeThreadId, action: detectedAction });
+    return jsonResponse({ reply: modelReply, threadId: activeThreadId, action: detectedAction, priority: chatPriority, provider: aiProvider });
   }
 
   if (pathname === '/api/ai/threads' && method === 'GET') {

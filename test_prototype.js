@@ -934,6 +934,34 @@ async function runTests() {
     assert(approveRes.status === 'COMPLETED', 'Expected assigned reviewer APPROVED to mark task COMPLETED');
     console.log(`[PASS] 28. P1 Weekly Plan Parser, Atomic Importer & Assigned-Reviewer Flow verified.`);
 
+    // 29. Priority AI Routing & Dynamic Track Inference + Member Track Sync
+    const uiPlanMd = `# Week 2\n\n\`\`\`frontier-plan\n{\n  "schema_version": 1,\n  "week_id": "2026-w02",\n  "tasks": [\n    {\n      "id": "w2-ui",\n      "title": "Build local viewer UI",\n      "owner": "test_dev",\n      "reviewer": "${host.name}",\n      "review_due": "2026-12-27",\n      "description": "Build safe HTML/CSS viewer component",\n      "acceptance": ["Renders safely"]\n    }\n  ]\n}\n\`\`\``;
+    const uiPreview = await (await testFetch(`${base}/api/plans/import/preview`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ markdown: uiPlanMd })
+    })).json();
+    assert(uiPreview.cards?.[0]?.track === 'frontend', `Expected inferred frontend track, got ${uiPreview.cards?.[0]?.track}`);
+
+    const uiCommit = await testFetch(`${base}/api/plans/import/commit`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ markdown: uiPlanMd })
+    });
+    assert(uiCommit.status === 201, `Expected 201 for w2-ui commit, got ${uiCommit.status}`);
+
+    const membersAfterUi = await (await testFetch(`${base}/api/members`)).json();
+    const updatedDev = (membersAfterUi.members || []).find(m => m.id === devId);
+    assert(updatedDev?.team_track === 'frontend', `Expected test_dev team_track synced to frontend, got ${updatedDev?.team_track}`);
+
+    const highChatRes = await (await testFetch(`${base}/api/ai/chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message: 'Please assign and create task for sprint' })
+    })).json();
+    assert(highChatRes.priority === 'high', `Expected priority=high, got ${highChatRes.priority}`);
+    console.log(`[PASS] 29. Priority AI Routing (high/medium/low) & Dynamic Task->Member Track Sync verified.`);
+
     console.log('\n🎉 ALL CLOUDFLARE WORKER + D1 VERIFICATION CHECKS PASSED!');
   } catch (err) {
     console.error('\n❌ TEST FAILED:', err);

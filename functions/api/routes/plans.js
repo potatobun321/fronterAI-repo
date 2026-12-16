@@ -2,6 +2,57 @@ import { jsonResponse, readJsonBody } from '../lib/http.js';
 import { getAuthMember, isHostMember } from '../lib/auth.js';
 import { logAudit } from '../lib/audit.js';
 import { parsePlan } from '../lib/planParser.js';
+import { runAiByPriority } from '../lib/aiRouter.js';
+
+const VALID_TRACKS = ['frontend', 'backend', 'lead'];
+
+function inferTrackKeyword(card) {
+  const text = `${card.title} ${card.description}`.toLowerCase();
+  if (/\b(viewer|ui|ux|css|html|react|frontend|component|modal|clip|video|caption|title animation|layout)\b/.test(text)) {
+    return 'frontend';
+  }
+  if (/\b(lead|handoff|architecture|governance|roadmap|host)\b/.test(text) && !/\b(patch|api|script|regression|checker)\b/.test(text)) {
+    return 'lead';
+  }
+  return 'backend';
+}
+
+async function classifyUntaggedTracks(env, cards) {
+  const untagged = cards.filter(c => !c.explicit_track);
+  const trackMap = new Map();
+  for (const c of untagged) {
+    trackMap.set(c.id, inferTrackKeyword(c));
+  }
+  if (untagged.length === 0) return { trackMap, classifierProvider: 'explicit' };
+
+  const promptPayload = untagged.map(c => ({
+    id: c.id,
+    title: c.title,
+    description: c.description
+  }));
+
+  const aiRes = await runAiByPriority(env, 'high', {
+    systemPrompt: 'Classify each engineering task into exactly one track: "frontend", "backend", or "lead". Return ONLY a valid JSON object mapping task id to track, e.g. {"w01-a":"frontend"}.',
+    dialogueTurns: [{ sender_role: 'user', content: JSON.stringify(promptPayload) }],
+    maxTokens: 256
+  });
+
+  if (aiRes?.text) {
+    try {
+      const cleaned = aiRes.text.replace(/```(?:json)?\s*|\s*```/g, '').trim();
+      const parsed = JSON.parse(cleaned);
+      if (parsed && typeof parsed === 'object') {
+        for (const c of untagged) {
+          const val = String(parsed[c.id] || '').trim().toLowerCase();
+          if (VALID_TRACKS.includes(val)) trackMap.set(c.id, val);
+        }
+        return { trackMap, classifierProvider: aiRes.provider };
+      }
+    } catch {}
+  }
+
+  return { trackMap, classifierProvider: 'deterministic-keyword' };
+}
 
 function resolveExactMember(activeMembers, identifier) {
   const raw = String(identifier || '').trim();
@@ -84,6 +135,7 @@ async function evaluatePlanImport(env, markdown) {
       };
       resolvedCards.push({
         ...t,
+        explicit_track: t.track || null,
         owner_member: ownerRes.member,
         reviewer_member: revRes.member,
         baseline_json: JSON.stringify(baselineObj),
@@ -105,9 +157,15 @@ async function evaluatePlanImport(env, markdown) {
     existingByKey.set(row.import_task_key, row);
   }
 
+  const { trackMap, classifierProvider } = await classifyUntaggedTracks(
+    env,
+    resolvedCards.filter(c => !existingByKey.has(c.id))
+  );
+
   const cards = resolvedCards.map(card => {
     const existing = existingByKey.get(card.id);
     if (!existing) {
+      const resolvedTrack = card.explicit_track || trackMap.get(card.id) || 'backend';
       return {
         state: 'new',
         id: card.id,
@@ -119,7 +177,7 @@ async function evaluatePlanImport(env, markdown) {
         review_due: card.review_due,
         description: card.description,
         acceptance: card.acceptance,
-        track: ['frontend', 'backend', 'lead'].includes(card.owner_member.team_track) ? card.owner_member.team_track : 'backend',
+        track: resolvedTrack,
         baseline_json: card.baseline_json,
         acceptance_json: card.acceptance_json
       };
@@ -172,7 +230,7 @@ async function evaluatePlanImport(env, markdown) {
     changed: cards.filter(c => c.state === 'changed').length
   };
 
-  return { ok: true, week_id: weekId, summary, cards };
+  return { ok: true, week_id: weekId, summary, cards, classifierProvider };
 }
 
 export async function handlePlanRoutes(ctx) {
@@ -193,7 +251,8 @@ export async function handlePlanRoutes(ctx) {
     return jsonResponse({
       week_id: evaluation.week_id,
       summary: evaluation.summary,
-      cards: evaluation.cards
+      cards: evaluation.cards,
+      classifierProvider: evaluation.classifierProvider
     });
   }
 
@@ -219,7 +278,17 @@ export async function handlePlanRoutes(ctx) {
       }, 409);
     }
 
-    const newCards = evaluation.cards.filter(c => c.state === 'new');
+    const trackOverrides = (parsedBody.data.trackOverrides && typeof parsedBody.data.trackOverrides === 'object')
+      ? parsedBody.data.trackOverrides
+      : {};
+
+    const newCards = evaluation.cards.filter(c => c.state === 'new').map(c => {
+      const override = String(trackOverrides[c.id] || '').trim().toLowerCase();
+      return {
+        ...c,
+        track: VALID_TRACKS.includes(override) ? override : c.track
+      };
+    });
     if (newCards.length === 0) {
       return jsonResponse({
         success: true,
@@ -250,6 +319,23 @@ export async function handlePlanRoutes(ctx) {
         c.baseline_json
       )
     );
+
+    // Dynamically update each non-Lead assignee's active team_track from their assigned weekly tasks
+    const ownerTrackMap = new Map();
+    for (const c of newCards) {
+      if (c.owner_id && c.track) {
+        if (!ownerTrackMap.has(c.owner_id) || c.track === 'frontend') {
+          ownerTrackMap.set(c.owner_id, c.track);
+        }
+      }
+    }
+    for (const [ownerId, assignedTrack] of ownerTrackMap.entries()) {
+      if (['frontend', 'backend'].includes(assignedTrack)) {
+        statements.push(
+          env.DB.prepare('UPDATE members SET team_track = ? WHERE id = ? AND is_host = 0').bind(assignedTrack, ownerId)
+        );
+      }
+    }
 
     try {
       await env.DB.batch(statements);

@@ -2,6 +2,9 @@ const MAX_MARKDOWN_BYTES = 120000;
 const MAX_TASKS_PER_WEEK = 50;
 const REQUIRED_TOP_KEYS = ['schema_version', 'week_id', 'tasks'];
 const REQUIRED_TASK_KEYS = ['id', 'title', 'owner', 'reviewer', 'review_due', 'description', 'acceptance'];
+const OPTIONAL_TASK_KEYS = ['track'];
+const ALLOWED_TASK_KEYS = [...REQUIRED_TASK_KEYS, ...OPTIONAL_TASK_KEYS];
+const VALID_TRACKS = ['frontend', 'backend', 'lead'];
 
 /**
  * Detect duplicate keys anywhere in a JSON string using a lightweight scanner.
@@ -197,7 +200,7 @@ export function parsePlan(markdown) {
       }
     }
     for (const k of keys) {
-      if (!REQUIRED_TASK_KEYS.includes(k)) {
+      if (!ALLOWED_TASK_KEYS.includes(k)) {
         errors.push({ cardIndex: idx, taskId: String(t.id || ''), field: k, message: `Unexpected field "${k}".` });
       }
     }
@@ -242,6 +245,14 @@ export function parsePlan(markdown) {
       }
     }
 
+    let track = null;
+    if (keys.includes('track')) {
+      track = typeof t.track === 'string' ? t.track.trim().toLowerCase() : '';
+      if (!VALID_TRACKS.includes(track)) {
+        errors.push({ cardIndex: idx, taskId: id, field: 'track', message: 'track must be one of: frontend, backend, lead.' });
+      }
+    }
+
     normalizedTasks.push({
       id,
       title,
@@ -249,7 +260,8 @@ export function parsePlan(markdown) {
       reviewer,
       review_due: reviewDue,
       description,
-      acceptance
+      acceptance,
+      ...(track ? { track } : {})
     });
   });
 

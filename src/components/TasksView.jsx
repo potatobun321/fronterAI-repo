@@ -45,6 +45,7 @@ export function TasksView() {
   const [importPreview, setImportPreview] = useState(null);
   const [importErrors, setImportErrors] = useState([]);
   const [importLoading, setImportLoading] = useState(false);
+  const [trackOverrides, setTrackOverrides] = useState({});
   const [assignedReviewNotes, setAssignedReviewNotes] = useState('');
   const [assignedReviewSubmitting, setAssignedReviewSubmitting] = useState(false);
 
@@ -189,9 +190,15 @@ export function TasksView() {
     setImportLoading(true);
     setImportErrors([]);
     setImportPreview(null);
+    setTrackOverrides({});
     try {
       const res = await api.previewPlanImport(importMarkdown);
       setImportPreview(res);
+      const initialTracks = {};
+      (res.cards || []).forEach(c => {
+        if (c.state === 'new' && c.track) initialTracks[c.id] = c.track;
+      });
+      setTrackOverrides(initialTracks);
     } catch (err) {
       if (Array.isArray(err.data?.errors) && err.data.errors.length > 0) {
         setImportErrors(err.data.errors);
@@ -208,7 +215,7 @@ export function TasksView() {
     setImportLoading(true);
     setImportErrors([]);
     try {
-      const res = await api.commitPlanImport(importMarkdown);
+      const res = await api.commitPlanImport(importMarkdown, trackOverrides);
       toast.success(res.message || 'Weekly plan imported');
       setIsImportModalOpen(false);
       setImportMarkdown('');
@@ -969,8 +976,21 @@ export function TasksView() {
                       {c.state}
                     </span>
                   </div>
-                  <div style={{ color: 'var(--text-muted)', marginTop: '2px' }}>
-                    Owner: {c.owner} · Reviewer: {c.reviewer} · Due: {c.review_due}
+                  <div style={{ color: 'var(--text-muted)', marginTop: '2px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>
+                    <span>Owner: {c.owner} · Reviewer: {c.reviewer} · Due: {c.review_due}</span>
+                    {c.state === 'new' && (
+                      <select
+                        aria-label={`Track for ${c.id}`}
+                        className="form-select"
+                        style={{ width: 'auto', padding: '2px 8px', fontSize: '0.72rem' }}
+                        value={trackOverrides[c.id] || c.track || 'backend'}
+                        onChange={e => setTrackOverrides(prev => ({ ...prev, [c.id]: e.target.value }))}
+                      >
+                        <option value="frontend">frontend</option>
+                        <option value="backend">backend</option>
+                        <option value="lead">lead</option>
+                      </select>
+                    )}
                   </div>
                 </div>
               ))}
