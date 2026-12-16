@@ -125,7 +125,8 @@ export async function handleAuthRoutes(ctx) {
       try {
         member = await env.DB.prepare('SELECT * FROM members WHERE LOWER(email) = LOWER(?) ORDER BY is_allowed DESC').bind(googleEmail).first();
       } catch (e) { }
-    } else if (member && googleSub) {
+    }
+    if (member && googleSub && !member.google_sub) {
       try {
         await env.DB.prepare('UPDATE members SET name = COALESCE(?, name), google_sub = COALESCE(google_sub, ?), email = COALESCE(email, ?) WHERE id = ?')
           .bind(googleName, googleSub, googleEmail || null, member.id).run();
@@ -133,7 +134,14 @@ export async function handleAuthRoutes(ctx) {
     }
 
     if (!member) {
-      const cleanHandle = (googleEmail.split('@')[0] || 'user').replace(/[^a-zA-Z0-9_]/g, '').slice(0, 30);
+      const baseHandle = (googleEmail ? googleEmail.split('@')[0] : 'user').replace(/[^a-zA-Z0-9_]/g, '').slice(0, 26) || 'user';
+      let cleanHandle = baseHandle;
+      try {
+        const handleExists = await env.DB.prepare('SELECT id FROM members WHERE LOWER(handle) = LOWER(?)').bind(cleanHandle).first();
+        if (handleExists) {
+          cleanHandle = `${baseHandle}_${Math.floor(100 + Math.random() * 900)}`;
+        }
+      } catch (e) { }
       const displayName = googleUser.name || googleUser.given_name || cleanHandle;
       try {
         await env.DB.prepare(`

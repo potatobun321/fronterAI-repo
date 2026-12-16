@@ -1,5 +1,8 @@
 # Frontier AI — Developer Onboarding & Workflow Guide
 
+> [!WARNING]
+> **Historical Document (Pre-Migration):** This guide describes the earlier `server.js` / `frontier.db` / vanilla `public/` setup, which has been replaced by React + Vite (`src/`) and Cloudflare Workers + D1 (`functions/api/`). See [README.md](README.md) for current setup and local sandbox instructions.
+
 Welcome to the **Frontier AI** engineering team! This guide explains our architecture, branching strategy, zero-cloud local development workflow, and testing practices.
 
 ---

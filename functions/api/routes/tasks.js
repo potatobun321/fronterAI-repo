@@ -98,11 +98,13 @@ export async function handleTaskRoutes(ctx) {
     if (!member) return jsonResponse({ error: 'Authentication required' }, 401);
     const activeTicket = member.is_host ? null : await hasActiveApprovedTicket(env, member.id, ['elevated_host_temp', 'task_admin']);
     if (!member.is_host && !activeTicket) return jsonResponse({ error: 'Only Team Host can create sprint tasks' }, 403);
-    const body = await request.json();
+    const body = await request.json().catch(() => ({}));
     const { title, description, track, assignee_id, deadline } = body;
+    const cleanTitle = String(title || '').trim();
+    if (!cleanTitle) return jsonResponse({ error: 'Task title is required.' }, 400);
     const res = await env.DB.prepare(
       "INSERT INTO tasks (title, description, track, assignee_id, status, deadline, version, updated_at) VALUES (?, ?, ?, ?, 'TODO', ?, 1, datetime('now'))"
-    ).bind(title, description || '', track || 'general', assignee_id || null, deadline || null).run();
+    ).bind(cleanTitle, description || '', track || 'general', assignee_id || null, deadline || null).run();
     await logAudit(env, member.handle, 'TASK_CREATE', 'tasks', `Task #${res.meta?.last_row_id} created`);
     return jsonResponse({ success: true, taskId: res.meta?.last_row_id }, 201);
   }

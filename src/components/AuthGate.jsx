@@ -4,8 +4,8 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { User, Send, Clock, CheckCircle, XCircle, Sun, Moon, ShieldCheck } from 'lucide-react';
 
-export function AuthGate({ onBackToHome }) {
-  const { members, theme, toggleTheme, loginAs, authBanner } = useAuth();
+export function AuthGate() {
+  const { members, theme, toggleTheme, loginAs, authBanner, oauthConfigured, devRosterStatus } = useAuth();
   const toast = useToast();
   const [tab, setTab] = useState('apply'); // 'apply' | 'status'
   const [name, setName] = useState('');
@@ -68,11 +68,6 @@ export function AuthGate({ onBackToHome }) {
       background: 'radial-gradient(700px 340px at 50% 0%, rgba(138, 180, 248, 0.08), transparent 70%), var(--bg-canvas)'
     }}>
       <div style={{ position: 'fixed', top: '16px', right: '16px', display: 'flex', gap: '8px', alignItems: 'center' }}>
-        {onBackToHome && (
-          <button type="button" className="btn btn-secondary" style={{ padding: '6px 12px', fontSize: '0.78rem' }} onClick={onBackToHome}>
-            ← Frontier AI
-          </button>
-        )}
         <button className="btn-icon" onClick={toggleTheme} title="Toggle theme">
           {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
         </button>
@@ -113,10 +108,16 @@ export function AuthGate({ onBackToHome }) {
         <a
           href="/api/auth/google"
           className="btn btn-primary"
-          style={{ width: '100%', padding: '10px 16px', fontSize: '0.88rem', textDecoration: 'none', marginBottom: '18px' }}
+          style={{ width: '100%', padding: '10px 16px', fontSize: '0.88rem', textDecoration: 'none', marginBottom: isLocalhost && !oauthConfigured ? '8px' : '18px' }}
         >
           <User size={16} /> Sign In with Google
         </a>
+
+        {isLocalhost && !oauthConfigured && (
+          <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', textAlign: 'center', marginBottom: '16px', lineHeight: 1.4 }}>
+            Google OAuth is not configured locally. Use Local Dev Quick Sign-In below.
+          </div>
+        )}
 
         <div style={{ display: 'flex', gap: '6px', marginBottom: '14px', borderBottom: '1px solid var(--border-subtle)', paddingBottom: '10px' }}>
           <button
@@ -273,24 +274,34 @@ export function AuthGate({ onBackToHome }) {
           </div>
         )}
 
-        {isLocalhost && members.length > 0 && (
+        {isLocalhost && (
           <div style={{ marginTop: '18px', paddingTop: '14px', borderTop: '1px solid var(--border-subtle)' }}>
             <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginBottom: '8px', display: 'flex', alignItems: 'center', gap: '6px' }}>
               <ShieldCheck size={13} /> Local Dev Quick Sign-In
             </div>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
-              {members.map(m => (
-                <button
-                  key={m.id}
-                  type="button"
-                  className="btn btn-secondary"
-                  style={{ padding: '4px 10px', fontSize: '0.74rem' }}
-                  onClick={() => loginAs({ member_id: m.id })}
-                >
-                  {m.name} {m.is_host === 1 ? '(Lead)' : ''}
-                </button>
-              ))}
-            </div>
+            {members.length > 0 ? (
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                {members.map(m => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    className="btn btn-secondary"
+                    style={{ padding: '4px 10px', fontSize: '0.74rem' }}
+                    onClick={() => loginAs({ member_id: m.id })}
+                  >
+                    {m.name} {m.is_host === 1 ? '(Lead)' : ''}
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', lineHeight: 1.45 }}>
+                {devRosterStatus === 'error'
+                  ? 'Local Worker API is unreachable. Start the local sandbox (`npm run dev:sandbox`) to enable Local Dev Quick Sign-In.'
+                  : devRosterStatus === 'loading'
+                    ? 'Loading local sandbox accounts...'
+                    : 'No local sandbox members found yet. Run `npm run seed:sandbox` to create synthetic test accounts.'}
+              </div>
+            )}
           </div>
         )}
       </div>

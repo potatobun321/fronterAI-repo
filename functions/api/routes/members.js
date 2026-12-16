@@ -112,18 +112,22 @@ export async function handleMemberRoutes(ctx) {
   if (pathname === '/api/members' && method === 'POST') {
     const member = await getAuthMember(request, env);
     if (!member || !member.is_host) return jsonResponse({ error: 'Only Team Lead can register members' }, 403);
-    const { handle, name, role, team_track, email } = await request.json();
+    const body = await request.json().catch(() => ({}));
+    const cleanHandle = String(body.handle || '').trim();
+    const cleanName = String(body.name || '').trim();
+    if (!cleanHandle || !cleanName) return jsonResponse({ error: 'Member handle and name are required.' }, 400);
+    const { role, team_track, email } = body;
     let res;
     try {
       res = await env.DB.prepare(
         'INSERT INTO members (handle, name, role, team_track, email, is_host, is_allowed) VALUES (?, ?, ?, ?, ?, 0, 1)'
-      ).bind(handle, name, role || 'Engineer', team_track || 'backend', email || null).run();
+      ).bind(cleanHandle, cleanName, role || 'Engineer', team_track || 'backend', email || null).run();
     } catch (insertErr) {
       res = await env.DB.prepare(
         'INSERT INTO members (github_numeric_id, handle, name, role, team_track, email, is_host, is_allowed) VALUES (0, ?, ?, ?, ?, ?, 0, 1)'
-      ).bind(handle, name, role || 'Engineer', team_track || 'backend', email || null).run();
+      ).bind(cleanHandle, cleanName, role || 'Engineer', team_track || 'backend', email || null).run();
     }
-    await logAudit(env, member.handle, 'MEMBER_ADD', 'members', `Added ${name} (@${handle})`);
+    await logAudit(env, member.handle, 'MEMBER_ADD', 'members', `Added ${cleanName} (@${cleanHandle})`);
     return jsonResponse({ success: true, id: res.meta?.last_row_id }, 201);
   }
 

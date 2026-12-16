@@ -1,5 +1,6 @@
 import { jsonResponse } from '../lib/http.js';
 import { getAuthMember } from '../lib/auth.js';
+import { filterAndMaskEvents } from '../lib/calendar.js';
 
 export async function handleDashboardRoutes(ctx) {
   const { request, env, pathname, method } = ctx;
@@ -26,28 +27,7 @@ export async function handleDashboardRoutes(ctx) {
     `).all();
     const rawEvents = rawEventsRes.results || [];
 
-    const myEvents = rawEvents.filter(ev => {
-      if (member.is_host === 1) return true;
-      if (ev.target_audience === 'ALL') return true;
-      if (ev.target_audience === 'BACKEND' && member.team_track === 'backend') return true;
-      if (ev.target_audience === 'FRONTEND' && member.team_track === 'frontend') return true;
-      if (ev.assignee_id && ev.assignee_id === member.id) return true;
-      if (ev.assignee_id === null && !ev.target_audience) return true;
-      if (ev.target_audience && ev.target_audience.startsWith('[')) {
-        try {
-          const list = JSON.parse(ev.target_audience);
-          if (Array.isArray(list) && list.map(Number).includes(member.id)) return true;
-        } catch { }
-      }
-      return false;
-    }).map(ev => {
-      const hasMeet = !!(ev.meeting_link);
-      return {
-        ...ev,
-        meeting_link: hasMeet ? `/api/meetings/join/${ev.id}` : null,
-        join_url: hasMeet ? `/api/meetings/join/${ev.id}` : null
-      };
-    });
+    const myEvents = filterAndMaskEvents(rawEvents, member);
 
     const liveMeeting = myEvents.find(ev => ev.is_live === 1 && (ev.event_type === 'MEETING' || ev.event_type === 'RETRO')) || null;
     const activeVote = await env.DB.prepare("SELECT * FROM voting_sessions WHERE status = 'ACTIVE' ORDER BY id DESC LIMIT 1").first();
@@ -85,14 +65,15 @@ export async function handleDashboardRoutes(ctx) {
 
     const tasksCount = await env.DB.prepare('SELECT status, count(*) as count FROM tasks WHERE assignee_id = ? GROUP BY status').bind(member.id).all();
     const taskletsCount = await env.DB.prepare('SELECT status, count(*) as count FROM tasklets WHERE receiver_id = ? GROUP BY status').bind(member.id).all();
-    const events = await env.DB.prepare(`
+    const eventsRes = await env.DB.prepare(`
       SELECT c.*, m.handle as creator_handle, s.slot_name
       FROM calendar_events c
       LEFT JOIN members m ON c.created_by = m.id
       LEFT JOIN meeting_slots s ON c.meeting_slot_id = s.id
       ORDER BY c.event_date ASC
     `).all();
-    return jsonResponse({ tasksStats: tasksCount.results || [], taskletsStats: taskletsCount.results || [], events: events.results || [] });
+    const events = filterAndMaskEvents(eventsRes.results || [], member);
+    return jsonResponse({ tasksStats: tasksCount.results || [], taskletsStats: taskletsCount.results || [], events });
   }
 
   return null;

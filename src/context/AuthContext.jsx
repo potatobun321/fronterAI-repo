@@ -7,6 +7,8 @@ export function AuthProvider({ children }) {
   const [currentUser, setCurrentUser] = useState(null);
   const [members, setMembers] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [oauthConfigured, setOauthConfigured] = useState(true);
+  const [devRosterStatus, setDevRosterStatus] = useState('idle');
   const [authNotice, setAuthNotice] = useState(null);
   const [authBanner, setAuthBanner] = useState(null);
   const [theme, setTheme] = useState(() => localStorage.getItem('frontier_theme') || 'dark');
@@ -20,27 +22,54 @@ export function AuthProvider({ children }) {
     setTheme(prev => prev === 'dark' ? 'light' : 'dark');
   };
 
-  const refreshUser = async () => {
+  const isLocalhost = typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
+
+  const loadMembers = async () => {
+    setDevRosterStatus('loading');
     try {
-      const res = await api.getCurrentUser();
-      if (res && res.authenticated && res.user) {
-        setCurrentUser(res.user);
+      const res = await api.getMembers();
+      if (res && Array.isArray(res.members)) {
+        setMembers(res.members);
+        setDevRosterStatus(res.members.length > 0 ? 'ready' : 'empty');
       } else {
-        setCurrentUser(null);
+        setMembers([]);
+        setDevRosterStatus('empty');
       }
     } catch (e) {
-      setCurrentUser(null);
-    } finally {
-      setLoading(false);
+      console.warn('Failed to load members:', e);
+      setMembers([]);
+      setDevRosterStatus('error');
     }
   };
 
-  const loadMembers = async () => {
+  const refreshUser = async () => {
     try {
-      const res = await api.getMembers();
-      if (res && res.members) setMembers(res.members);
+      const res = await api.getCurrentUser();
+      if (typeof res?.oauthConfigured === 'boolean') {
+        setOauthConfigured(res.oauthConfigured);
+      }
+      if (res && res.authenticated && res.user) {
+        setCurrentUser(res.user);
+        await loadMembers();
+      } else {
+        setCurrentUser(null);
+        if (isLocalhost) {
+          await loadMembers();
+        } else {
+          setMembers([]);
+          setDevRosterStatus('idle');
+        }
+      }
     } catch (e) {
-      console.warn('Failed to load members:', e);
+      setCurrentUser(null);
+      if (isLocalhost) {
+        await loadMembers();
+      } else {
+        setMembers([]);
+        setDevRosterStatus('error');
+      }
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -91,7 +120,6 @@ export function AuthProvider({ children }) {
     }
 
     refreshUser();
-    loadMembers();
   }, []);
 
   const loginAs = async (identifier) => {
@@ -107,6 +135,7 @@ export function AuthProvider({ children }) {
       const res = await api.loginAs(payload);
       if (res && res.user) {
         setCurrentUser(res.user);
+        setAuthBanner(null);
         await loadMembers();
       }
       return res;
@@ -121,6 +150,13 @@ export function AuthProvider({ children }) {
       await api.logout();
     } catch (_) {}
     setCurrentUser(null);
+    setAuthBanner(null);
+    setMembers([]);
+    if (isLocalhost) {
+      await loadMembers();
+    } else {
+      setDevRosterStatus('idle');
+    }
   };
 
   const isHost = Boolean(currentUser && Number(currentUser.is_host) === 1);
@@ -131,6 +167,8 @@ export function AuthProvider({ children }) {
       isHost,
       members,
       loading,
+      oauthConfigured,
+      devRosterStatus,
       theme,
       toggleTheme,
       loginAs,
