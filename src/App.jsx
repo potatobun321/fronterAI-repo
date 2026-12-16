@@ -1,7 +1,7 @@
 import React, { useState, useEffect, lazy, Suspense } from 'react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { ToastProvider, useToast } from './context/ToastContext';
-import { api } from './api';
+import { api, clearApiCache } from './api';
 import { Header } from './components/Header';
 import { Sidebar } from './components/Sidebar';
 import { MobileBottomNav } from './components/MobileBottomNav';
@@ -61,14 +61,27 @@ function AppContent() {
       } catch { }
     };
     loadCount();
-    window.addEventListener('frontier:workspace-updated', loadCount);
+    const onWorkspaceUpdate = () => {
+      clearApiCache();
+      loadCount();
+    };
+    window.addEventListener('frontier:workspace-updated', onWorkspaceUpdate);
+    const prefetchTimer = setTimeout(() => {
+      import('./components/TasksView');
+      import('./components/CallRoomView');
+      import('./components/VotingView');
+      import('./components/PeersView');
+      import('./components/SettingsView');
+      import('./components/OraclePanel');
+    }, 350);
     const pollId = setInterval(() => {
       if (document.visibilityState === 'visible') {
         window.dispatchEvent(new CustomEvent('frontier:workspace-updated'));
       }
     }, 25000);
     return () => {
-      window.removeEventListener('frontier:workspace-updated', loadCount);
+      clearTimeout(prefetchTimer);
+      window.removeEventListener('frontier:workspace-updated', onWorkspaceUpdate);
       clearInterval(pollId);
     };
   }, [currentUser?.id, isHost]);

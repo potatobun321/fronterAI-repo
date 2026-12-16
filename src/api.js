@@ -3,32 +3,72 @@
  * Uses HttpOnly session cookies automatically via credentials: 'include'
  */
 
+const GET_CACHE = new Map();
+const IN_FLIGHT_GET = new Map();
+const CACHE_TTL_MS = 10000;
+const UNCACHED_PREFIXES = ['/api/auth/', '/api/voting/'];
+
 async function request(url, options = {}) {
-  options.headers = {
-    'Content-Type': 'application/json',
-    ...(options.headers || {})
-  };
-  options.credentials = 'include';
+  const method = (options.method || 'GET').toUpperCase();
+  const isCacheableGet = method === 'GET' && !UNCACHED_PREFIXES.some(p => url.startsWith(p));
 
-  const res = await fetch(url, options);
-
-  const contentType = res.headers.get('content-type') || '';
-  let data = null;
-  if (contentType.includes('application/json')) {
-    data = await res.json();
-  } else {
-    data = await res.text();
+  if (method !== 'GET') {
+    GET_CACHE.clear();
+  } else if (isCacheableGet) {
+    const cached = GET_CACHE.get(url);
+    if (cached && Date.now() - cached.ts < CACHE_TTL_MS) {
+      return cached.data;
+    }
+    if (IN_FLIGHT_GET.has(url)) {
+      return IN_FLIGHT_GET.get(url);
+    }
   }
 
-  if (!res.ok) {
-    const errorMsg = (data && data.error) || (typeof data === 'string' ? data : `HTTP ${res.status}`);
-    const err = new Error(errorMsg);
-    err.status = res.status;
-    err.data = data;
-    throw err;
+  const exec = (async () => {
+    options.headers = {
+      'Content-Type': 'application/json',
+      ...(options.headers || {})
+    };
+    options.credentials = 'include';
+
+    const res = await fetch(url, options);
+
+    const contentType = res.headers.get('content-type') || '';
+    let data = null;
+    if (contentType.includes('application/json')) {
+      data = await res.json();
+    } else {
+      data = await res.text();
+    }
+
+    if (!res.ok) {
+      const errorMsg = (data && data.error) || (typeof data === 'string' ? data : `HTTP ${res.status}`);
+      const err = new Error(errorMsg);
+      err.status = res.status;
+      err.data = data;
+      throw err;
+    }
+
+    if (isCacheableGet) {
+      GET_CACHE.set(url, { data, ts: Date.now() });
+    }
+    return data;
+  })();
+
+  if (isCacheableGet) {
+    IN_FLIGHT_GET.set(url, exec);
+    try {
+      return await exec;
+    } finally {
+      IN_FLIGHT_GET.delete(url);
+    }
   }
 
-  return data;
+  return exec;
+}
+
+export function clearApiCache() {
+  GET_CACHE.clear();
 }
 
 export const api = {

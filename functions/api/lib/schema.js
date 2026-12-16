@@ -2,6 +2,16 @@ let schemaInitialized = false;
 
 export async function ensureSchema(env) {
   if (!env.DB || schemaInitialized) return;
+
+  // Fast path: if latest tables & columns already exist, skip 35+ DDL round-trips on cold start
+  try {
+    await env.DB.prepare('SELECT 1 FROM task_review_decisions LIMIT 1').first();
+    await env.DB.prepare('SELECT baseline_json FROM tasks LIMIT 1').first();
+    schemaInitialized = true;
+    return;
+  } catch {
+    // Fall through to full schema initialization/migration
+  }
   const baseTables = [
     `CREATE TABLE IF NOT EXISTS members (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
