@@ -741,6 +741,40 @@ async function runTests() {
     );
     console.log(`[PASS] 25. AI UPDATE_TASK_STATUS 2-Peer Verification Guard (403) & AI SCHEDULE_MEETING target_audience normalization verified.`);
 
+    // 26. Security Hardening Regressions (token leak, malformed JSON, AI self-approval)
+    const curAuthRes = await (await testFetch(`${base}/api/auth/current`)).json();
+    assert(!('token' in curAuthRes), 'Expected /api/auth/current not to expose session token in JSON body');
+
+    const badJsonRes = await testFetch(`${base}/api/tickets`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{bad-json'
+    });
+    assert(badJsonRes.status === 400, `Expected 400 for malformed JSON, got ${badJsonRes.status}`);
+
+    await testFetch(`${base}/api/auth/login-as`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ member_id: host.id })
+    });
+    const hostTicketRes = await (await testFetch(`${base}/api/tickets`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: 'Host DR Check', reason: 'Verify self-approval block', scope: 'dr_export', duration_minutes: 30 })
+    })).json();
+    assert(hostTicketRes.id, 'Expected host ticket to be created');
+
+    const aiSelfApprove = await testFetch(`${base}/api/ai/execute`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'SIGN_OFF_TICKET', payload: { ticket_id: hostTicketRes.id } })
+    });
+    assert(aiSelfApprove.status === 403, `Expected 403 for AI SIGN_OFF_TICKET self-approval, got ${aiSelfApprove.status}`);
+
+    const healthRes = await (await testFetch(`${base}/api/health`)).json();
+    assert(healthRes.ok === true, 'Expected /api/health to return ok: true');
+    console.log(`[PASS] 26. Security Hardening Regressions (no token leak, 400 malformed JSON, AI 2-man self-approval 403, /api/health) verified.`);
+
     console.log('\n🎉 ALL CLOUDFLARE WORKER + D1 VERIFICATION CHECKS PASSED!');
   } catch (err) {
     console.error('\n❌ TEST FAILED:', err);

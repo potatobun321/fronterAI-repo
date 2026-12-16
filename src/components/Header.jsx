@@ -3,23 +3,19 @@ import { useAuth } from '../context/AuthContext';
 import { Sun, Moon, Sparkles, User, LogOut, ShieldCheck, ChevronDown, Menu, Search } from 'lucide-react';
 
 export function Header({ onToggleOracle, isOracleOpen, onToggleSidebar, isSidebarCollapsed, onOpenCommandPalette, currentView }) {
-  const { currentUser, isHost, members, theme, toggleTheme, loginAs, logout } = useAuth();
+  const { currentUser, isHost, theme, toggleTheme, logout } = useAuth();
   const [showUserMenu, setShowUserMenu] = useState(false);
-  const [showDevMenu, setShowDevMenu] = useState(false);
   const menuRef = useRef(null);
-  const isLocalhost = typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
 
   useEffect(() => {
     const handleClickOutside = (e) => {
       if (menuRef.current && !menuRef.current.contains(e.target)) {
         setShowUserMenu(false);
-        setShowDevMenu(false);
       }
     };
     const handleKeyDown = (e) => {
       if (e.key === 'Escape') {
         setShowUserMenu(false);
-        setShowDevMenu(false);
       }
     };
     document.addEventListener('mousedown', handleClickOutside);
@@ -80,6 +76,8 @@ export function Header({ onToggleOracle, isOracleOpen, onToggleSidebar, isSideba
               <button
                 className="btn btn-secondary"
                 style={{ padding: '6px 12px', fontSize: '0.8rem' }}
+                aria-expanded={showUserMenu}
+                aria-haspopup="menu"
                 onClick={() => setShowUserMenu(!showUserMenu)}
               >
                 {isHost ? <ShieldCheck size={15} style={{ color: 'var(--google-amber)' }} /> : <User size={15} />}
@@ -168,71 +166,7 @@ export function Header({ onToggleOracle, isOracleOpen, onToggleSidebar, isSideba
                 </div>
               )}
             </div>
-          ) : (
-            <>
-              {isLocalhost && members.length > 0 && (
-                <div>
-                  <button
-                    className="btn btn-secondary"
-                    style={{ padding: '6px 12px', fontSize: '0.8rem' }}
-                    onClick={() => setShowDevMenu(prev => !prev)}
-                  >
-                    Dev Sign-In <ChevronDown size={13} style={{ opacity: 0.6 }} />
-                  </button>
-                  {showDevMenu && (
-                    <div
-                      style={{
-                        position: 'absolute',
-                        top: '100%',
-                        right: 0,
-                        marginTop: '6px',
-                        background: 'var(--bg-surface)',
-                        border: '1px solid var(--border-default)',
-                        borderRadius: 'var(--radius-md)',
-                        boxShadow: 'var(--shadow-lg)',
-                        width: '220px',
-                        padding: '8px',
-                        zIndex: 100
-                      }}
-                    >
-                      <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', padding: '4px 6px', marginBottom: '4px' }}>
-                        Local Dev Persona
-                      </div>
-                      {members.map(m => (
-                        <button
-                          key={m.id}
-                          onClick={() => { loginAs({ member_id: m.id }); setShowDevMenu(false); }}
-                          style={{
-                            width: '100%',
-                            textAlign: 'left',
-                            padding: '6px 8px',
-                            background: 'transparent',
-                            color: 'var(--text-primary)',
-                            border: 'none',
-                            borderRadius: 'var(--radius-sm)',
-                            cursor: 'pointer',
-                            fontSize: '0.78rem',
-                            display: 'flex',
-                            justifyContent: 'space-between'
-                          }}
-                        >
-                          <span>{m.name}</span>
-                          <span style={{ opacity: 0.6 }}>{m.is_host === 1 ? 'Lead' : 'Member'}</span>
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
-              <a
-                href="/api/auth/google"
-                className="btn btn-primary"
-                style={{ padding: '6px 14px', fontSize: '0.8rem', textDecoration: 'none' }}
-              >
-                <User size={14} /> Sign In
-              </a>
-            </>
-          )}
+          ) : null}
         </div>
 
         {currentView !== 'command' && (

@@ -4,7 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { Modal } from './Modal';
 import { ConfirmModal } from './ConfirmModal';
-import { Plus, CheckCircle2, Clock, AlertCircle, ExternalLink, Trash2 } from 'lucide-react';
+import { Plus, Clock, AlertCircle, ExternalLink, Trash2 } from 'lucide-react';
 import { normalizeExternalUrl } from '../utils/url';
 
 export function TasksView() {
@@ -12,6 +12,8 @@ export function TasksView() {
   const toast = useToast();
   const [tasks, setTasks] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(null);
+  const [submitting, setSubmitting] = useState(false);
   const [filterTrack, setFilterTrack] = useState('all');
   const [mode, setMode] = useState('all'); // 'all' or 'mine'
 
@@ -41,8 +43,10 @@ export function TasksView() {
     try {
       const res = await api.getTasks();
       if (res && res.tasks) setTasks(res.tasks);
+      setLoadError(null);
     } catch (err) {
       console.error('Failed to load tasks:', err);
+      setLoadError(err.message || 'Failed to load tasks');
     } finally {
       setLoading(false);
     }
@@ -57,8 +61,9 @@ export function TasksView() {
 
   const handleAllotTask = async (e) => {
     e.preventDefault();
-    if (!newTitle.trim()) return;
+    if (!newTitle.trim() || submitting) return;
 
+    setSubmitting(true);
     try {
       await api.createTask({
         title: newTitle.trim(),
@@ -78,6 +83,8 @@ export function TasksView() {
       await loadTasks();
     } catch (err) {
       toast.error(`Error allotting task: ${err.message}`);
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -115,7 +122,7 @@ export function TasksView() {
 
   const handleUpdateTask = async (e) => {
     e.preventDefault();
-    if (!selectedTask) return;
+    if (!selectedTask || submitting) return;
 
     const trimmedDeliverable = deliverableUrl.trim();
     let normalizedDeliverable = '';
@@ -127,6 +134,7 @@ export function TasksView() {
       }
     }
 
+    setSubmitting(true);
     try {
       await api.updateTask(selectedTask.id, {
         status: updateStatus,
@@ -147,6 +155,8 @@ export function TasksView() {
       } else {
         toast.error(`Failed to update task: ${err.message}`);
       }
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -197,7 +207,7 @@ export function TasksView() {
           <p>Sprint deliverables and progress board</p>
         </div>
 
-        <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+        <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
           {/* Track Filters */}
           <div style={{ display: 'flex', background: 'var(--bg-surface)', padding: '3px', borderRadius: 'var(--radius-pill)', border: '1px solid var(--border-subtle)' }}>
             {['all', 'frontend', 'backend', 'lead'].map(tr => (
@@ -264,6 +274,11 @@ export function TasksView() {
 
       {loading ? (
         <div style={{ padding: '40px', textAlign: 'center', color: 'var(--text-muted)' }}>Loading tasks...</div>
+      ) : loadError ? (
+        <div className="card" style={{ padding: '24px', textAlign: 'center', color: 'var(--google-red)' }}>
+          <div style={{ marginBottom: '10px' }}>Failed to load tasks: {loadError}</div>
+          <button className="btn btn-secondary" onClick={loadTasks}>Retry</button>
+        </div>
       ) : (
         <div className="kanban-board">
           {columns.map(col => {
@@ -377,12 +392,14 @@ export function TasksView() {
         title="Allot New Sprint Task (Host Only)"
         footer={
           <>
-            <button className="btn btn-secondary" onClick={() => setIsAllotModalOpen(false)}>Cancel</button>
-            <button className="btn btn-primary" onClick={handleAllotTask}>Create Task</button>
+            <button type="button" className="btn btn-secondary" onClick={() => setIsAllotModalOpen(false)}>Cancel</button>
+            <button type="submit" form="allotTaskForm" className="btn btn-primary" disabled={submitting}>
+              {submitting ? 'Creating...' : 'Create Task'}
+            </button>
           </>
         }
       >
-        <form onSubmit={handleAllotTask} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+        <form id="allotTaskForm" onSubmit={handleAllotTask} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
           <div className="form-group">
             <label>Task Title *</label>
             <input
@@ -454,11 +471,13 @@ export function TasksView() {
                 <Trash2 size={14} /> Delete
               </button>
             )}
-            <button className="btn btn-secondary" onClick={() => setIsUpdateModalOpen(false)}>
+            <button type="button" className="btn btn-secondary" onClick={() => setIsUpdateModalOpen(false)}>
               {canEditSelectedTask ? 'Cancel' : 'Close'}
             </button>
             {canEditSelectedTask && (
-              <button className="btn btn-primary" onClick={handleUpdateTask}>Save Progress</button>
+              <button type="submit" form="editTaskForm" className="btn btn-primary" disabled={submitting}>
+                {submitting ? 'Saving...' : 'Save Progress'}
+              </button>
             )}
           </>
         }
@@ -509,7 +528,7 @@ export function TasksView() {
           </div>
         )}
 
-        <form onSubmit={handleUpdateTask} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+        <form id="editTaskForm" onSubmit={handleUpdateTask} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
           <div className="form-group">
             <label>Status Transition</label>
             <select className="form-select" value={updateStatus} onChange={e => setUpdateStatus(e.target.value)} disabled={!canEditSelectedTask}>

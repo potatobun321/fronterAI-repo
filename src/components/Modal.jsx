@@ -15,7 +15,13 @@ export function Modal({ isOpen, onClose, title, children, footer }) {
 
   return (
     <div className="modal-overlay" onClick={onClose}>
-      <div className="modal-content" onClick={e => e.stopPropagation()}>
+      <div
+        className="modal-content"
+        role="dialog"
+        aria-modal="true"
+        aria-label={typeof title === 'string' ? title : 'Dialog'}
+        onClick={e => e.stopPropagation()}
+      >
         <div className="modal-header">
           <h3 style={{ fontSize: '1.1rem', fontWeight: 600 }}>{title}</h3>
           <button className="btn-icon" onClick={onClose} aria-label="Close modal">

@@ -450,6 +450,8 @@ When performing or preparing an operational action, output a concise friendly su
       if (!isHostMember(member)) return jsonResponse({ error: 'Forbidden: Only the Team Host can delete tasks.' }, 403);
       const taskId = parseInt(payload.task_id, 10);
       if (!taskId) return jsonResponse({ error: 'Task ID is required.' }, 400);
+      await env.DB.prepare('DELETE FROM ticket_reviews WHERE ticket_id IN (SELECT id FROM access_tickets WHERE task_id = ?)').bind(taskId).run();
+      await env.DB.prepare('DELETE FROM access_tickets WHERE task_id = ?').bind(taskId).run();
       await env.DB.prepare('DELETE FROM tasks WHERE id = ?').bind(taskId).run();
       await logAudit(env, member.handle || member.name, 'AI_ACTION_DELETE_TASK', `task_${taskId}`, `Deleted task #${taskId}`, 'SUCCESS');
       return jsonResponse({ success: true, action: 'DELETE_TASK', message: `Task #${taskId} deleted successfully.` });
@@ -479,7 +481,7 @@ When performing or preparing an operational action, output a concise friendly su
         }
       }
 
-      await env.DB.prepare("UPDATE tasks SET status = ?, deliverable_url = COALESCE(?, deliverable_url), updated_at = datetime('now') WHERE id = ?")
+      await env.DB.prepare("UPDATE tasks SET status = ?, deliverable_url = COALESCE(?, deliverable_url), version = version + 1, updated_at = datetime('now') WHERE id = ?")
         .bind(newStatus, payload.deliverable_url || null, taskId).run();
       await logAudit(env, member.handle || member.name, 'AI_ACTION_UPDATE_TASK', `task_${taskId}`, `Updated status to ${newStatus}`, 'SUCCESS');
       return jsonResponse({ success: true, action: 'UPDATE_TASK_STATUS', message: `Task #${taskId} status updated to ${newStatus}.` });
@@ -503,9 +505,61 @@ When performing or preparing an operational action, output a concise friendly su
     }
 
     if (actionType === 'SIGN_OFF_TICKET') {
-      if (!isHostMember(member)) return jsonResponse({ error: 'Forbidden: Only Host can sign off tickets.' }, 403);
       const ticketId = parseInt(payload.ticket_id, 10);
       if (!ticketId) return jsonResponse({ error: 'Ticket ID required.' }, 400);
+      const ticket = await env.DB.prepare('SELECT * FROM access_tickets WHERE id = ?').bind(ticketId).first();
+      if (!ticket) return jsonResponse({ error: 'Ticket not found.' }, 404);
+      if (ticket.status !== 'PENDING_APPROVAL') return jsonResponse({ error: `Ticket already ${ticket.status}.` }, 400);
+
+      const linkedTask = ticket.task_id
+        ? await env.DB.prepare('SELECT id, assignee_id, title FROM tasks WHERE id = ?').bind(ticket.task_id).first()
+        : null;
+
+      if (ticket.requester_id === member.id || (linkedTask && linkedTask.assignee_id === member.id)) {
+        await logAudit(env, member.handle || member.name, 'TICKET_APPROVE_VIOLATION', `ticket_${ticketId}`, `2-Man rule violation via AI: tried to self-verify ticket #${ticketId}`, 'DENIED');
+        return jsonResponse({ error: '2-Man Rule Violation: You cannot approve or verify your own deliverable/ticket.' }, 403);
+      }
+
+      if (ticket.scope === 'SPRINT_VERIFY') {
+        const existingReview = await env.DB.prepare(
+          'SELECT id FROM ticket_reviews WHERE ticket_id = ? AND reviewer_id = ?'
+        ).bind(ticketId, member.id).first();
+        if (existingReview) {
+          return jsonResponse({ error: 'You have already submitted a verification review for this deliverable.' }, 409);
+        }
+        await env.DB.prepare(
+          "INSERT INTO ticket_reviews (ticket_id, reviewer_id, decision, feedback, created_at) VALUES (?, ?, 'APPROVED', ?, datetime('now'))"
+        ).bind(ticketId, member.id, String(payload.feedback || '').trim()).run();
+
+        const approvedRow = await env.DB.prepare(
+          "SELECT COUNT(*) as cnt FROM ticket_reviews WHERE ticket_id = ? AND decision = 'APPROVED'"
+        ).bind(ticketId).first();
+        const approvalsCount = approvedRow?.cnt || 1;
+        const requiredApprovals = ticket.required_approvals || 2;
+
+        if (approvalsCount >= requiredApprovals) {
+          await env.DB.prepare(`
+            UPDATE access_tickets
+            SET status = 'APPROVED',
+                approver_id = ?,
+                resolved_at = datetime('now'),
+                expires_at = datetime('now', '+' || COALESCE(duration_minutes, 1440) || ' minutes')
+            WHERE id = ?
+          `).bind(member.id, ticketId).run();
+          if (linkedTask) {
+            await env.DB.prepare(
+              "UPDATE tasks SET status = 'COMPLETED', version = version + 1, updated_at = datetime('now') WHERE id = ?"
+            ).bind(linkedTask.id).run();
+          }
+          await logAudit(env, member.handle || member.name, 'AI_ACTION_SIGN_OFF_TICKET', `ticket_${ticketId}`, `2-Peer verification complete (${approvalsCount}/${requiredApprovals}) via AI`, 'SUCCESS');
+          return jsonResponse({ success: true, action: 'SIGN_OFF_TICKET', message: `Ticket #${ticketId} verified (${approvalsCount}/${requiredApprovals}) and task completed.` });
+        }
+
+        await logAudit(env, member.handle || member.name, 'AI_ACTION_PARTIAL_VERIFY', `ticket_${ticketId}`, `Verified ticket #${ticketId} (${approvalsCount}/${requiredApprovals}) via AI`, 'SUCCESS');
+        return jsonResponse({ success: true, action: 'SIGN_OFF_TICKET', message: `Recorded your verification (${approvalsCount}/${requiredApprovals}) for ticket #${ticketId}.` });
+      }
+
+      if (!isHostMember(member)) return jsonResponse({ error: 'Forbidden: Only Host can sign off non-sprint tickets.' }, 403);
       await env.DB.prepare(`
         UPDATE access_tickets
         SET status = 'APPROVED',
@@ -532,7 +586,7 @@ When performing or preparing an operational action, output a concise friendly su
       const title = (payload.title || 'Sprint Peer Performance Review').trim();
       const description = payload.description || 'Anonymous peer evaluation session';
       const membersRes = await env.DB.prepare('SELECT COUNT(*) as count FROM members WHERE is_allowed = 1').first();
-      const totalEligible = payload.total_eligible || membersRes?.count || 8;
+      const totalEligible = payload.total_eligible || membersRes?.count || 1;
 
       await env.DB.prepare("UPDATE voting_sessions SET status = 'CLOSED', closed_at = datetime('now') WHERE status = 'ACTIVE'").run();
 

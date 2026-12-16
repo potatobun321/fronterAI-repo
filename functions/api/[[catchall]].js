@@ -2,7 +2,7 @@
 // XENON — CLOUDFLARE WORKER & PAGES FUNCTIONS EDGE ROUTER
 // ==============================================================================
 
-import { jsonResponse, parseCookies } from './lib/http.js';
+import { jsonResponse, parseCookies, isLocalHostname, verifySameOrigin } from './lib/http.js';
 import { ensureSchema } from './lib/schema.js';
 import { handleAuthRoutes } from './routes/auth.js';
 import { handleDashboardRoutes } from './routes/dashboard.js';
@@ -47,6 +47,14 @@ export async function onRequest(context) {
     });
   }
 
+  if (pathname === '/api/health' && method === 'GET') {
+    return jsonResponse({ ok: true, db: Boolean(env.DB) });
+  }
+
+  if (!verifySameOrigin(request, url, env)) {
+    return jsonResponse({ error: 'Cross-origin request rejected' }, 403);
+  }
+
   if (!env.DB) {
     return jsonResponse({
       error: 'Cloudflare D1 binding [DB] is missing. Please add it in Cloudflare Worker Settings > Bindings.'
@@ -64,6 +72,7 @@ export async function onRequest(context) {
     return jsonResponse({ error: 'Not Found', path: pathname }, 404);
   } catch (err) {
     console.error('Edge Function unhandled error:', err);
-    return jsonResponse({ error: err.message || 'Internal Server Error' }, 500);
+    const msg = isLocalHostname(url) ? (err.message || 'Internal Server Error') : 'Internal Server Error';
+    return jsonResponse({ error: msg }, 500);
   }
 }

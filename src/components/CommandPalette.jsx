@@ -5,6 +5,7 @@ import {
 
 export function CommandPalette({ isOpen, onClose, onNavigate, onToggleTheme, onToggleOracle, isHost, theme }) {
   const [query, setQuery] = useState('');
+  const [selectedIndex, setSelectedIndex] = useState(0);
   const inputRef = useRef(null);
 
   const items = [
@@ -26,29 +27,54 @@ export function CommandPalette({ isOpen, onClose, onNavigate, onToggleTheme, onT
   useEffect(() => {
     if (isOpen) {
       setQuery('');
+      setSelectedIndex(0);
       setTimeout(() => inputRef.current?.focus(), 20);
     }
   }, [isOpen]);
 
   useEffect(() => {
+    setSelectedIndex(0);
+  }, [query]);
+
+  useEffect(() => {
     if (!isOpen) return;
     const onKey = (e) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') {
+        onClose();
+        return;
+      }
+      if (e.key === 'ArrowDown' && filtered.length > 0) {
+        e.preventDefault();
+        setSelectedIndex(prev => (prev + 1) % filtered.length);
+        return;
+      }
+      if (e.key === 'ArrowUp' && filtered.length > 0) {
+        e.preventDefault();
+        setSelectedIndex(prev => (prev - 1 + filtered.length) % filtered.length);
+        return;
+      }
       if (e.key === 'Enter' && filtered.length > 0) {
         e.preventDefault();
-        filtered[0].run();
+        const item = filtered[selectedIndex] || filtered[0];
+        item.run();
         onClose();
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [isOpen, filtered, onClose]);
+  }, [isOpen, filtered, selectedIndex, onClose]);
 
   if (!isOpen) return null;
 
   return (
     <div className="cmd-palette-overlay" onClick={onClose}>
-      <div className="cmd-palette-box" onClick={e => e.stopPropagation()}>
+      <div
+        className="cmd-palette-box"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Command Palette"
+        onClick={e => e.stopPropagation()}
+      >
         <div className="cmd-palette-input-row">
           <Search size={16} style={{ color: 'var(--text-muted)' }} />
           <input
@@ -58,7 +84,7 @@ export function CommandPalette({ isOpen, onClose, onNavigate, onToggleTheme, onT
             value={query}
             onChange={e => setQuery(e.target.value)}
           />
-          <button className="btn-icon" onClick={onClose} style={{ width: '28px', height: '28px' }}>
+          <button className="btn-icon" onClick={onClose} aria-label="Close command palette" style={{ width: '28px', height: '28px' }}>
             <X size={14} />
           </button>
         </div>
@@ -74,7 +100,8 @@ export function CommandPalette({ isOpen, onClose, onNavigate, onToggleTheme, onT
               return (
                 <button
                   key={item.id}
-                  className={`cmd-palette-item ${idx === 0 ? 'selected' : ''}`}
+                  className={`cmd-palette-item ${idx === selectedIndex ? 'selected' : ''}`}
+                  onMouseEnter={() => setSelectedIndex(idx)}
                   onClick={() => { item.run(); onClose(); }}
                 >
                   <Icon size={16} style={{ color: 'var(--google-blue)', flexShrink: 0 }} />

@@ -59,6 +59,9 @@ export function SettingsView() {
 
   useEffect(() => {
     loadSettingsData();
+    const onWorkspaceUpdate = () => loadSettingsData();
+    window.addEventListener('frontier:workspace-updated', onWorkspaceUpdate);
+    return () => window.removeEventListener('frontier:workspace-updated', onWorkspaceUpdate);
   }, [currentUser?.id, isHost]);
 
   const handleRaiseTicket = async (e) => {
@@ -421,6 +424,11 @@ export function SettingsView() {
               </tbody>
             </table>
             </div>
+            {filteredAudit.length > 30 && (
+              <div style={{ padding: '10px 14px', fontSize: '0.76rem', color: 'var(--text-muted)', borderTop: '1px solid var(--border-subtle)' }}>
+                Showing latest 30 of {filteredAudit.length} matching audit events.
+              </div>
+            )}
             </div>
           )}
         </>
@@ -432,8 +440,8 @@ export function SettingsView() {
         title={modalMode === 'verify' ? 'Submit Deliverable for 2-Peer Verification' : 'Raise Elevated Access Request'}
         footer={
           <>
-            <button className="btn btn-secondary" onClick={() => setIsTicketModalOpen(false)}>Cancel</button>
-            <button className="btn btn-primary" onClick={handleRaiseTicket}>
+            <button type="button" className="btn btn-secondary" onClick={() => setIsTicketModalOpen(false)}>Cancel</button>
+            <button type="submit" form="ticketForm" className="btn btn-primary">
               {modalMode === 'verify' ? 'Submit for Verification' : 'Submit Request'}
             </button>
           </>
@@ -458,7 +466,7 @@ export function SettingsView() {
           </button>
         </div>
 
-        <form onSubmit={handleRaiseTicket} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+        <form id="ticketForm" onSubmit={handleRaiseTicket} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
           {modalMode === 'verify' ? (
             <>
               <div className="form-group">

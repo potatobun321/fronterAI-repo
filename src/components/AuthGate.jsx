@@ -3,6 +3,7 @@ import { api } from '../api';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { User, Send, Clock, CheckCircle, XCircle, Sun, Moon, ShieldCheck } from 'lucide-react';
+import { isLocalhostClient } from '../utils/url';
 
 export function AuthGate() {
   const { members, theme, toggleTheme, loginAs, authBanner, oauthConfigured, devRosterStatus } = useAuth();
@@ -19,7 +20,7 @@ export function AuthGate() {
   const [statusResult, setStatusResult] = useState(null);
   const [checkingStatus, setCheckingStatus] = useState(false);
 
-  const isLocalhost = typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
+  const isLocalhost = isLocalhostClient();
 
   const handleApply = async (e) => {
     e.preventDefault();

@@ -7,6 +7,7 @@ import {
   Video, Kanban, Vote, Users, Shield, ArrowUpRight, Radio, Slash, ChevronDown, ChevronUp, Activity, X
 } from 'lucide-react';
 import { ChatMarkdown } from './ChatMarkdown';
+import { parseActionFromContent } from '../utils/ai';
 
 const WELCOME_MSG = {
   id: 'welcome',
@@ -14,22 +15,13 @@ const WELCOME_MSG = {
   text: 'Ready to help with sprint status, peer tasklets, 2-peer deliverable verifications, and workspace actions.'
 };
 
-function parseActionFromContent(text) {
-  const match = (text || '').match(/```action\s*([\s\S]*?)```/);
-  if (!match) return null;
-  try {
-    return JSON.parse(match[1].trim());
-  } catch {
-    return null;
-  }
-}
-
 export function AgenticWorkspace({ onOpenClassicView }) {
   const { currentUser, isHost } = useAuth();
   const toast = useToast();
   const [messages, setMessages] = useState([WELCOME_MSG]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
+  const [executingMsgId, setExecutingMsgId] = useState(null);
   const [threadId, setThreadId] = useState(null);
   const [historyLoadedForUser, setHistoryLoadedForUser] = useState(null);
   const [executedActions, setExecutedActions] = useState({});
@@ -172,6 +164,8 @@ export function AgenticWorkspace({ onOpenClassicView }) {
   };
 
   const handleExecuteAction = async (msgId, actionObj) => {
+    if (executingMsgId === msgId) return;
+    setExecutingMsgId(msgId);
     try {
       const actionName = actionObj.action;
       const payload = { ...actionObj };
@@ -183,6 +177,8 @@ export function AgenticWorkspace({ onOpenClassicView }) {
       toast.success(successMsg);
     } catch (err) {
       toast.error(`Action failed: ${err.message}`);
+    } finally {
+      setExecutingMsgId(null);
     }
   };
 
@@ -418,9 +414,10 @@ export function AgenticWorkspace({ onOpenClassicView }) {
                       <button
                         className="btn btn-primary"
                         style={{ width: '100%', padding: '7px 12px', fontSize: '0.78rem' }}
+                        disabled={executingMsgId === msg.id}
                         onClick={() => handleExecuteAction(msg.id, msg.action)}
                       >
-                        <Play size={12} /> Confirm & Execute
+                        <Play size={12} /> {executingMsgId === msg.id ? 'Executing...' : 'Confirm & Execute'}
                       </button>
                     ) : (
                       <div style={{ fontSize: '0.75rem', color: 'var(--google-green)', fontWeight: 500 }}>

@@ -1,9 +1,9 @@
-import { jsonResponse, isLocalHostname } from '../lib/http.js';
+import { jsonResponse, isLocalHostname, readJsonBody } from '../lib/http.js';
 import { getAuthMember } from '../lib/auth.js';
 import { logAudit } from '../lib/audit.js';
 import { sendEmailNotification } from '../lib/email.js';
 
-async function purgeMemberCascade(env, targetId) {
+async function purgeMemberCascade(env, targetId, fallbackHostId = 1) {
   await env.DB.prepare('DELETE FROM sessions WHERE member_id = ?').bind(targetId).run().catch(() => {});
   await env.DB.prepare('DELETE FROM ai_messages WHERE thread_id IN (SELECT id FROM ai_threads WHERE member_id = ?)').bind(targetId).run().catch(() => {});
   await env.DB.prepare('DELETE FROM ai_threads WHERE member_id = ?').bind(targetId).run().catch(() => {});
@@ -13,10 +13,10 @@ async function purgeMemberCascade(env, targetId) {
   await env.DB.prepare('DELETE FROM voting_options WHERE candidate_member_id = ?').bind(targetId).run().catch(() => {});
   await env.DB.prepare('DELETE FROM voting_eligibility WHERE member_id = ?').bind(targetId).run().catch(() => {});
   await env.DB.prepare('UPDATE voting_sessions SET target_member_id = NULL WHERE target_member_id = ?').bind(targetId).run().catch(() => {});
-  await env.DB.prepare('UPDATE voting_sessions SET created_by = 1 WHERE created_by = ?').bind(targetId).run().catch(() => {});
+  await env.DB.prepare('UPDATE voting_sessions SET created_by = ? WHERE created_by = ?').bind(fallbackHostId, targetId).run().catch(() => {});
   await env.DB.prepare('UPDATE tasks SET assignee_id = NULL WHERE assignee_id = ?').bind(targetId).run().catch(() => {});
   await env.DB.prepare('UPDATE calendar_events SET assignee_id = NULL WHERE assignee_id = ?').bind(targetId).run().catch(() => {});
-  await env.DB.prepare('UPDATE calendar_events SET created_by = 1 WHERE created_by = ?').bind(targetId).run().catch(() => {});
+  await env.DB.prepare('UPDATE calendar_events SET created_by = ? WHERE created_by = ?').bind(fallbackHostId, targetId).run().catch(() => {});
   await env.DB.prepare('DELETE FROM tasklets WHERE sender_id = ? OR receiver_id = ?').bind(targetId, targetId).run().catch(() => {});
   await env.DB.prepare('DELETE FROM ticket_reviews WHERE reviewer_id = ?').bind(targetId).run().catch(() => {});
   await env.DB.prepare('DELETE FROM access_tickets WHERE requester_id = ? OR approver_id = ?').bind(targetId, targetId).run().catch(() => {});
@@ -84,7 +84,7 @@ export async function handleMemberRoutes(ctx) {
     }
     const targetMember = await env.DB.prepare('SELECT id, name, email FROM members WHERE id = ?').bind(targetId).first();
     try {
-      await purgeMemberCascade(env, targetId);
+      await purgeMemberCascade(env, targetId, member.id);
       await logAudit(
         env,
         member.handle,
@@ -105,7 +105,7 @@ export async function handleMemberRoutes(ctx) {
       return jsonResponse({ success: true, message: 'Access request permanently rejected', emailSent: emailResult.sent });
     } catch (err) {
       console.error('Failed to purge member:', err);
-      return jsonResponse({ error: `Database purge failed: ${err.message}` }, 500);
+      return jsonResponse({ error: 'Database purge failed' }, 500);
     }
   }
 
@@ -139,19 +139,21 @@ export async function handleMemberRoutes(ctx) {
       return jsonResponse({ error: 'Host account cannot be removed.' }, 400);
     }
     try {
-      await purgeMemberCascade(env, targetId);
+      await purgeMemberCascade(env, targetId, member.id);
       await logAudit(env, member.handle, 'MEMBER_REMOVE', 'members', `Permanently removed member #${targetId}`);
       return jsonResponse({ success: true, message: 'Member permanently removed' });
     } catch (err) {
       console.error('Failed to remove member:', err);
-      return jsonResponse({ error: `Database purge failed: ${err.message}` }, 500);
+      return jsonResponse({ error: 'Database purge failed' }, 500);
     }
   }
 
   if (pathname === '/api/members/transfer-host' && method === 'POST') {
     const member = await getAuthMember(request, env);
     if (!member || !member.is_host) return jsonResponse({ error: 'Only current Team Host can transfer host authority' }, 403);
-    const body = await request.json();
+    const parsed = await readJsonBody(request);
+    if (!parsed.ok) return parsed.response;
+    const body = parsed.data;
     const targetId = parseInt(body.target_member_id, 10);
     if (!targetId) return jsonResponse({ error: 'target_member_id is required' }, 400);
     if (targetId === member.id) return jsonResponse({ error: 'You are already the Team Host' }, 400);
@@ -164,7 +166,8 @@ export async function handleMemberRoutes(ctx) {
 
     await env.DB.batch([
       env.DB.prepare("UPDATE members SET is_host = 1, role = 'Team Host & Lead', team_track = 'lead' WHERE id = ?").bind(targetId),
-      env.DB.prepare('UPDATE members SET is_host = 0, role = ?, team_track = ? WHERE id = ?').bind(newRole, newTrack, member.id)
+      env.DB.prepare('UPDATE members SET is_host = 0, role = ?, team_track = ? WHERE id = ?').bind(newRole, newTrack, member.id),
+      env.DB.prepare('DELETE FROM sessions WHERE member_id = ?').bind(targetId)
     ]);
 
     await logAudit(env, member.handle, 'TRANSFER_HOST', 'members', `Transferred Team Host authority to ${targetMember.name} (@${targetMember.handle}). Former host role: ${newRole} [${newTrack}]`);
@@ -175,7 +178,9 @@ export async function handleMemberRoutes(ctx) {
     const member = await getAuthMember(request, env);
     if (!member || !member.is_host) return jsonResponse({ error: 'Only Team Lead can edit member roles' }, 403);
     const targetId = parseInt(pathname.split('/')[3], 10);
-    const body = await request.json();
+    const parsed = await readJsonBody(request);
+    if (!parsed.ok) return parsed.response;
+    const body = parsed.data;
     const { role, team_track } = body;
     const targetMember = await env.DB.prepare('SELECT * FROM members WHERE id = ?').bind(targetId).first();
     if (!targetMember) return jsonResponse({ error: 'Member not found' }, 404);

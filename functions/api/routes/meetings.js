@@ -1,4 +1,4 @@
-import { jsonResponse } from '../lib/http.js';
+import { jsonResponse, readJsonBody } from '../lib/http.js';
 import { getAuthMember, isHostMember } from '../lib/auth.js';
 import { filterAndMaskEvents } from '../lib/calendar.js';
 import { logAudit } from '../lib/audit.js';
@@ -46,7 +46,9 @@ export async function handleMeetingRoutes(ctx) {
     if (!member) return new Response(null, { status: 302, headers: { 'Location': `${url.origin}/?error=unauthorized` } });
     const slotId = pathname.split('/')[4];
     const slot = await env.DB.prepare('SELECT * FROM meeting_slots WHERE id = ? OR slot_code = ?').bind(slotId, slotId).first();
-    if (!slot || !slot.raw_url) return jsonResponse({ error: 'Meeting bridge slot not found' }, 404);
+    if (!slot || !slot.raw_url || !String(slot.raw_url).startsWith('https://')) {
+      return jsonResponse({ error: 'Meeting bridge slot not found or invalid' }, 404);
+    }
     await env.DB.prepare('UPDATE meeting_slots SET last_used_at = ? WHERE id = ?').bind(new Date().toISOString(), slot.id).run();
     await logAudit(env, member.handle, 'MEETING_JOIN', 'meetings', `Joined ${slot.slot_name}`);
     return new Response(null, { status: 302, headers: { 'Location': slot.raw_url } });
@@ -70,7 +72,7 @@ export async function handleMeetingRoutes(ctx) {
       }
     }
 
-    if (!rawUrl) return jsonResponse({ error: 'Meeting link not found' }, 404);
+    if (!rawUrl || !String(rawUrl).startsWith('https://')) return jsonResponse({ error: 'Meeting link not found or invalid' }, 404);
     await logAudit(env, member.handle, 'MEETING_JOIN', 'meetings', `Joined ${slotName}`);
     return new Response(null, { status: 302, headers: { 'Location': rawUrl } });
   }
@@ -94,8 +96,12 @@ export async function handleMeetingRoutes(ctx) {
   if (pathname === '/api/calendar' && method === 'POST') {
     const member = await getAuthMember(request, env);
     if (!member || !member.is_host) return jsonResponse({ error: 'Permission Denied: Only Team Lead can schedule events.' }, 403);
-    const body = await request.json();
-    const { title, description, event_type, event_date, time_label, target_audience, assignee_id, meeting_slot_id } = body;
+    const parsed = await readJsonBody(request);
+    if (!parsed.ok) return parsed.response;
+    const { title, description, event_type, event_date, time_label, target_audience, assignee_id, meeting_slot_id } = parsed.data;
+    const cleanTitle = String(title || '').trim();
+    const cleanDate = String(event_date || '').trim();
+    if (!cleanTitle || !cleanDate) return jsonResponse({ error: 'Event title and date are required.' }, 400);
     let meeting_link = null;
     if (meeting_slot_id) {
       const slot = await env.DB.prepare('SELECT raw_url FROM meeting_slots WHERE id = ?').bind(meeting_slot_id).first();
@@ -104,8 +110,8 @@ export async function handleMeetingRoutes(ctx) {
     const res = await env.DB.prepare(`
       INSERT INTO calendar_events (title, description, event_type, event_date, time_label, target_audience, assignee_id, meeting_slot_id, meeting_link, is_live, created_by)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
-    `).bind(title, description || '', event_type || 'MEETING', event_date, time_label || '', target_audience || 'ALL', assignee_id || null, meeting_slot_id || null, meeting_link, member.id).run();
-    await logAudit(env, member.handle, 'SCHEDULE_EVENT', 'calendar', `Scheduled ${event_type}: ${title} on ${event_date}`);
+    `).bind(cleanTitle, description || '', event_type || 'MEETING', cleanDate, time_label || '', target_audience || 'ALL', assignee_id || null, meeting_slot_id || null, meeting_link, member.id).run();
+    await logAudit(env, member.handle, 'SCHEDULE_EVENT', 'calendar', `Scheduled ${event_type || 'MEETING'}: ${cleanTitle} on ${cleanDate}`);
     return jsonResponse({ success: true, eventId: res.meta?.last_row_id }, 201);
   }
 

@@ -9,14 +9,10 @@ export async function handleAuthRoutes(ctx) {
 
   if ((pathname === '/api/auth/current' || pathname === '/api/auth/session') && method === 'GET') {
     const member = await getAuthMember(request, env);
-    const authHeader = request.headers.get('Authorization') || request.headers.get('authorization') || '';
-    const bearerToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : null;
-    const token = bearerToken || cookies.frontier_session || null;
     return jsonResponse({
       authenticated: !!member,
       member: member || null,
       user: member || null,
-      token: member ? token : null,
       oauthConfigured: !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET)
     });
   }
@@ -56,7 +52,7 @@ export async function handleAuthRoutes(ctx) {
 
     const secret = getOAuthSecret(env, url);
     const sigValid = await verifySignedState(secret, state);
-    const cookieMatches = !cookies.oauth_state || constantTimeEqual(state || '', cookies.oauth_state);
+    const cookieMatches = Boolean(cookies.oauth_state && constantTimeEqual(state || '', cookies.oauth_state));
 
     if (!state || !sigValid || !cookieMatches) {
       await logAudit(env, 'anonymous', 'OAUTH_CSRF_FAILED', 'auth', 'Google OAuth state mismatch or expired', 'DENIED');

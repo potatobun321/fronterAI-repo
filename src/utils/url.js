@@ -25,3 +25,10 @@ export function normalizeExternalUrl(raw) {
   }
   return null;
 }
+
+/**
+ * True when running on local dev hostnames (localhost / 127.0.0.1).
+ */
+export function isLocalhostClient() {
+  return typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
+}
