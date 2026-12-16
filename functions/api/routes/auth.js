@@ -93,20 +93,7 @@ export async function handleAuthRoutes(ctx) {
     const hostEmailClean = (env && env.HOST_EMAIL) ? env.HOST_EMAIL.toLowerCase().trim() : '';
     const isHostEmail = Boolean(googleEmail && hostEmailClean && googleEmail.toLowerCase() === hostEmailClean);
 
-    if (isHostEmail) {
-      try {
-        member = await env.DB.prepare('SELECT * FROM members WHERE is_host = 1 OR id = 1').first();
-        if (member) {
-          try {
-            await env.DB.prepare('UPDATE members SET name = ?, email = ?, google_sub = ?, is_host = 1, is_allowed = 1 WHERE id = ?')
-              .bind(googleName, googleEmail, googleSub, member.id).run();
-            member = await env.DB.prepare('SELECT * FROM members WHERE id = ?').bind(member.id).first();
-          } catch (err) { }
-        }
-      } catch (e) { }
-    }
-
-    if (!member) {
+    if (googleSub) {
       try {
         member = await env.DB.prepare('SELECT * FROM members WHERE google_sub = ?').bind(googleSub).first();
         if (member) {
@@ -126,6 +113,22 @@ export async function handleAuthRoutes(ctx) {
       try {
         await env.DB.prepare('UPDATE members SET name = COALESCE(?, name), google_sub = COALESCE(google_sub, ?), email = COALESCE(email, ?) WHERE id = ?')
           .bind(googleName, googleSub, googleEmail || null, member.id).run();
+        member = await env.DB.prepare('SELECT * FROM members WHERE id = ?').bind(member.id).first();
+      } catch (e) { }
+    }
+
+    // Only bootstrap HOST_EMAIL on first setup if no host is already assigned
+    if (!member && isHostEmail) {
+      try {
+        const existingHost = await env.DB.prepare('SELECT id, google_sub FROM members WHERE is_host = 1 LIMIT 1').first();
+        if (!existingHost) {
+          const seedRow = await env.DB.prepare('SELECT * FROM members WHERE id = 1').first();
+          if (seedRow) {
+            await env.DB.prepare('UPDATE members SET name = ?, email = ?, google_sub = ?, is_host = 1, is_allowed = 1 WHERE id = 1')
+              .bind(googleName, googleEmail, googleSub).run();
+            member = await env.DB.prepare('SELECT * FROM members WHERE id = 1').first();
+          }
+        }
       } catch (e) { }
     }
 
