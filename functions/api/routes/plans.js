@@ -8,14 +8,23 @@ function resolveExactMember(activeMembers, identifier) {
   const clean = raw.replace(/^@/, '').toLowerCase();
   if (!clean) return { error: 'empty' };
 
-  const matches = activeMembers.filter(m =>
+  const exactMatches = activeMembers.filter(m =>
     (m.handle && m.handle.toLowerCase() === clean) ||
     (m.name && m.name.trim().toLowerCase() === raw.toLowerCase())
   );
 
-  if (matches.length === 0) return { error: 'unknown' };
-  if (matches.length > 1) return { error: 'ambiguous' };
-  return { member: matches[0] };
+  if (exactMatches.length === 1) return { member: exactMatches[0] };
+  if (exactMatches.length > 1) return { error: 'ambiguous' };
+
+  // Fallback: unique first-name match (only if exact handle/full-name didn't match)
+  const firstNameMatches = activeMembers.filter(m => {
+    const first = (m.name || '').trim().split(/\s+/)[0]?.toLowerCase();
+    return first && first === clean;
+  });
+  if (firstNameMatches.length === 1) return { member: firstNameMatches[0] };
+  if (firstNameMatches.length > 1) return { error: 'ambiguous' };
+
+  return { error: 'unknown' };
 }
 
 async function evaluatePlanImport(env, markdown) {
