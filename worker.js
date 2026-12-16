@@ -45,9 +45,15 @@ export default {
       return new Response(html, { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
     }
 
-    // Serve static assets from public/ via Cloudflare Assets binding
+    // Serve static assets from dist/ via Cloudflare Assets binding
     if (env.ASSETS) {
-      return env.ASSETS.fetch(request);
+      const assetRes = await env.ASSETS.fetch(request);
+      if (url.pathname.startsWith('/assets/') && assetRes.ok) {
+        const cached = new Response(assetRes.body, assetRes);
+        cached.headers.set('Cache-Control', 'public, max-age=31536000, immutable');
+        return cached;
+      }
+      return assetRes;
     }
 
     return new Response('Not Found', { status: 404 });

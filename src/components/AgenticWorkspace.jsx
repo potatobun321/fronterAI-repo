@@ -37,42 +37,25 @@ export function AgenticWorkspace({ onOpenClassicView }) {
 
   const loadPulse = async () => {
     try {
-      const [tasksRes, meetingsRes, votingRes] = await Promise.all([
+      const [tasksRes, votingRes, taskletsRes] = await Promise.all([
         api.getTasks().catch(() => ({ tasks: [] })),
-        api.getMeetings().catch(() => ({ events: [] })),
-        api.getVotingCurrent().catch(() => null)
+        api.getVotingCurrent().catch(() => null),
+        currentUser ? api.getTasklets().catch(() => ({ tasklets: [] })) : Promise.resolve({ tasklets: [] })
       ]);
       const tasks = tasksRes?.tasks || [];
-      const myTasks = currentUser ? tasks.filter(t => t.assignee_id === currentUser.id && t.status !== 'COMPLETED') : [];
-      const events = meetingsRes?.events || [];
-      const liveEvent = events.find(ev => Number(ev.is_live) === 1) || null;
-
-      let pendingTasklets = [];
-      let pendingTickets = [];
-      let pendingMembers = [];
-      let recentActivity = [];
-      if (currentUser) {
-        const [taskletsRes, ticketsRes, membersPendRes, personalRes] = await Promise.all([
-          api.getTasklets().catch(() => ({ tasklets: [] })),
-          api.getTickets().catch(() => ({ tickets: [] })),
-          isHost ? api.getPendingMembers().catch(() => ({ pending: [] })) : Promise.resolve({ pending: [] }),
-          api.getPersonalDashboard().catch(() => ({ recentActivity: [] }))
-        ]);
-        pendingTasklets = (taskletsRes?.tasklets || []).filter(t => t.receiver_id === currentUser.id && t.status !== 'DONE');
-        pendingTickets = (ticketsRes?.tickets || []).filter(tk => tk.status === 'PENDING_APPROVAL');
-        pendingMembers = membersPendRes?.pending || [];
-        recentActivity = personalRes?.recentActivity || [];
-      }
+      const pendingTasklets = currentUser
+        ? (taskletsRes?.tasklets || []).filter(t => t.receiver_id === currentUser.id && t.status !== 'DONE')
+        : [];
 
       setPulse({
-        myTasks,
+        myTasks: [],
         allTasksCount: tasks.filter(t => t.status !== 'COMPLETED').length,
-        liveEvent,
+        liveEvent: null,
         voting: votingRes?.session || null,
         pendingTasklets,
-        pendingTickets,
-        pendingMembers,
-        recentActivity
+        pendingTickets: [],
+        pendingMembers: [],
+        recentActivity: []
       });
     } catch { }
   };

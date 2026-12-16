@@ -51,11 +51,11 @@ export function AuthProvider({ children }) {
       }
       if (res && res.authenticated && res.user) {
         setCurrentUser(res.user);
-        await loadMembers();
+        void loadMembers();
       } else {
         setCurrentUser(null);
         if (isLocalhost) {
-          await loadMembers();
+          void loadMembers();
         } else {
           setMembers([]);
           setDevRosterStatus('idle');
