@@ -2,10 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { api } from '../api';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
-import {
-  Sparkles, Send, Play, CheckCircle, RotateCcw, Trash2,
-  Video, Kanban, Vote, Users, Shield, ArrowUpRight, Radio, Slash, ChevronDown, ChevronUp, Activity, X, PanelRight
-} from 'lucide-react';
+import { Sparkles, Send, Play, CheckCircle, RotateCcw, Trash2, Slash } from 'lucide-react';
 import { ChatMarkdown } from './ChatMarkdown';
 import { parseActionFromContent } from '../utils/ai';
 
@@ -25,9 +22,7 @@ export function AgenticWorkspace({ onOpenClassicView }) {
   const [threadId, setThreadId] = useState(null);
   const [historyLoadedForUser, setHistoryLoadedForUser] = useState(null);
   const [executedActions, setExecutedActions] = useState({});
-  const [showPulseRail, setShowPulseRail] = useState(true);
   const [showSlashMenu, setShowSlashMenu] = useState(false);
-  const [showMobilePulse, setShowMobilePulse] = useState(false);
   const [pulse, setPulse] = useState({
     myTasks: [],
     allTasksCount: 0,
@@ -236,61 +231,8 @@ export function AgenticWorkspace({ onOpenClassicView }) {
   };
 
   return (
-    <div className={`agentic-layout ${showPulseRail ? '' : 'pulse-collapsed'}`}>
-      {/* Compact Mobile Pulse Strip (hidden on desktop > 1024px) */}
-      <div className="mobile-pulse-strip">
-        <button
-          className="btn btn-secondary"
-          style={{ padding: '5px 11px', fontSize: '0.74rem' }}
-          onClick={() => setShowMobilePulse(prev => !prev)}
-        >
-          <span>Pulse</span>
-          {showMobilePulse ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
-        </button>
-
-        {pulse.liveEvent && (
-          <a
-            href={pulse.liveEvent.join_url || `/api/meetings/join/${pulse.liveEvent.id}`}
-            target="_blank"
-            rel="noreferrer"
-            className="btn btn-primary"
-            style={{ padding: '5px 11px', fontSize: '0.74rem', textDecoration: 'none', background: 'var(--google-green)', borderColor: 'var(--google-green)' }}
-          >
-            <Radio size={12} /> Live Call
-          </a>
-        )}
-
-        <button
-          className="btn btn-secondary"
-          style={{ padding: '5px 11px', fontSize: '0.74rem' }}
-          onClick={() => onOpenClassicView('tasks')}
-        >
-          <Kanban size={12} style={{ color: 'var(--google-blue)' }} />
-          Tasks ({pulse.myTasks.length}/{pulse.allTasksCount})
-        </button>
-
-        <button
-          className="btn btn-secondary"
-          style={{ padding: '5px 11px', fontSize: '0.74rem' }}
-          onClick={() => onOpenClassicView('peers')}
-        >
-          <Users size={12} style={{ color: 'var(--google-green)' }} />
-          Inbox ({pulse.pendingTasklets.length})
-        </button>
-
-        {pulse.voting && (
-          <button
-            className="btn btn-secondary"
-            style={{ padding: '5px 11px', fontSize: '0.74rem' }}
-            onClick={() => onOpenClassicView('voting')}
-          >
-            <Vote size={12} style={{ color: 'var(--google-purple)' }} />
-            Vote {pulse.voting.status}
-          </button>
-        )}
-      </div>
-
-      {/* Left: Oracle Conversation Canvas */}
+    <div className="agentic-layout">
+      {/* Oracle Conversation Canvas */}
       <div className="agentic-chat-pane">
         <div className="agentic-chat-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
@@ -319,14 +261,6 @@ export function AgenticWorkspace({ onOpenClassicView }) {
           </div>
 
           <div style={{ display: 'flex', gap: '6px', flexShrink: 0 }}>
-            <button
-              className="btn-icon desktop-pulse-toggle"
-              onClick={() => setShowPulseRail(prev => !prev)}
-              title={showPulseRail ? 'Hide workspace pulse' : 'Show workspace pulse'}
-              aria-label={showPulseRail ? 'Hide workspace pulse' : 'Show workspace pulse'}
-            >
-              <PanelRight size={15} />
-            </button>
             <button className="btn-icon" onClick={handleNewChat} title="New conversation" aria-label="New conversation">
               <RotateCcw size={14} />
             </button>
@@ -498,194 +432,6 @@ export function AgenticWorkspace({ onOpenClassicView }) {
             <Send size={15} />
           </button>
         </form>
-      </div>
-
-      {/* Right: Live Workspace Pulse Rail (Bottom Sheet on Mobile) */}
-      {showMobilePulse && (
-        <div className="mobile-pulse-backdrop" onClick={() => setShowMobilePulse(false)} />
-      )}
-      <div className={`agentic-pulse-rail ${showMobilePulse ? 'mobile-expanded' : ''}`}>
-        {showMobilePulse && (
-          <div className="mobile-pulse-sheet-header">
-            <span style={{ fontWeight: 600, fontSize: '0.88rem' }}>Workspace Pulse</span>
-            <button type="button" className="btn-icon" onClick={() => setShowMobilePulse(false)} title="Close">
-              <X size={15} />
-            </button>
-          </div>
-        )}
-        {isHost && pulse.pendingMembers.length > 0 && (
-          <div className="card" style={{ border: '1px solid var(--google-amber)', padding: '14px' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
-              <span style={{ fontWeight: 600, fontSize: '0.84rem', color: 'var(--google-amber)' }}>
-                Registration Requests ({pulse.pendingMembers.length})
-              </span>
-              <button className="btn-icon" style={{ width: '28px', height: '28px' }} onClick={() => onOpenClassicView('peers')} title="Review in Team & Peers">
-                <ArrowUpRight size={13} />
-              </button>
-            </div>
-            <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
-              {pulse.pendingMembers[0].name} ({pulse.pendingMembers[0].email}) awaiting approval.
-            </div>
-          </div>
-        )}
-        {pulse.liveEvent && (
-          <div className="card" style={{ border: '1px solid var(--google-green)', padding: '14px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--google-green)', fontWeight: 600, fontSize: '0.78rem', marginBottom: '6px' }}>
-              <Radio size={14} /> LIVE MEETING NOW
-            </div>
-            <div style={{ fontWeight: 600, fontSize: '0.9rem', marginBottom: '10px' }}>{pulse.liveEvent.title}</div>
-            {(pulse.liveEvent.join_url || pulse.liveEvent.meeting_link) && (
-              <a
-                href={pulse.liveEvent.join_url || `/api/meetings/join/${pulse.liveEvent.id}`}
-                target="_blank"
-                rel="noreferrer"
-                className="btn btn-primary"
-                style={{ width: '100%', fontSize: '0.78rem', textDecoration: 'none' }}
-              >
-                <Video size={14} /> Join Live Call
-              </a>
-            )}
-          </div>
-        )}
-
-        <div className="card" style={{ padding: '14px' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
-            <span style={{ fontWeight: 600, fontSize: '0.84rem', display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <Kanban size={15} style={{ color: 'var(--google-blue)' }} /> My Active Tasks ({pulse.myTasks.length})
-            </span>
-            <button className="btn-icon" style={{ width: '28px', height: '28px' }} onClick={() => onOpenClassicView('tasks')} title="Open Tasks Board">
-              <ArrowUpRight size={13} />
-            </button>
-          </div>
-          {pulse.myTasks.length > 0 ? (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-              {pulse.myTasks.slice(0, 4).map(t => (
-                <div key={t.id} style={{ fontSize: '0.78rem', padding: '7px 9px', background: 'var(--bg-surface-elevated)', borderRadius: 'var(--radius-sm)' }}>
-                  <div style={{ fontWeight: 500 }}>#{t.id} {t.title}</div>
-                  <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginTop: '2px' }}>{t.status} • {t.track}</div>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
-              {pulse.allTasksCount} active sprint tasks total.
-            </div>
-          )}
-        </div>
-
-        <div className="card" style={{ padding: '14px' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
-            <span style={{ fontWeight: 600, fontSize: '0.84rem', display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <Vote size={15} style={{ color: 'var(--google-purple)' }} /> Consensus Booth
-            </span>
-            <button className="btn-icon" style={{ width: '28px', height: '28px' }} onClick={() => onOpenClassicView('voting')} title="Open Peer Review">
-              <ArrowUpRight size={13} />
-            </button>
-          </div>
-          <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
-            {pulse.voting ? `${pulse.voting.title} (${pulse.voting.status})` : 'No active voting session.'}
-          </div>
-        </div>
-
-        <div className="card" style={{ padding: '14px' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
-            <span style={{ fontWeight: 600, fontSize: '0.84rem', display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <Users size={15} style={{ color: 'var(--google-green)' }} /> Inbox & Tasklets ({pulse.pendingTasklets.length})
-            </span>
-            <button className="btn-icon" style={{ width: '28px', height: '28px' }} onClick={() => onOpenClassicView('peers')} title="Open Team & Peers">
-              <ArrowUpRight size={13} />
-            </button>
-          </div>
-          <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
-            {pulse.pendingTasklets.length > 0
-              ? `${pulse.pendingTasklets.length} pending peer tasklet(s)/feedback.`
-              : 'Your peer inbox is clear.'}
-          </div>
-        </div>
-
-        <div className="card" style={{ padding: '14px' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
-            <span style={{ fontWeight: 600, fontSize: '0.84rem', display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <Shield size={15} style={{ color: 'var(--google-amber)' }} /> Sprint Verifier ({pulse.pendingTickets.length})
-            </span>
-            <button className="btn-icon" style={{ width: '28px', height: '28px' }} onClick={() => onOpenClassicView('settings')} title="Open Sprint Verifier">
-              <ArrowUpRight size={13} />
-            </button>
-          </div>
-          {pulse.pendingTickets.length > 0 ? (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '6px' }}>
-              {pulse.pendingTickets.slice(0, 2).map(tk => (
-                <div key={tk.id} style={{ padding: '8px 10px', borderRadius: 'var(--radius-sm)', background: 'var(--bg-surface-elevated)', fontSize: '0.76rem' }}>
-                  <div style={{ fontWeight: 600, marginBottom: '2px' }}>{tk.title}</div>
-                  <div style={{ color: 'var(--text-muted)', fontSize: '0.7rem', marginBottom: '6px' }}>
-                    {tk.requester_name} · {tk.scope === 'SPRINT_VERIFY' ? `${tk.approvals_count || 0}/${tk.required_approvals || 2} verified` : `${tk.scope} · ${tk.duration_minutes}m`}
-                  </div>
-                  {currentUser && tk.requester_id !== currentUser.id && tk.task_assignee_id !== currentUser.id &&
-                    !(tk.reviews || []).some(r => r.reviewer_id === currentUser.id) && (
-                    <div style={{ display: 'flex', gap: '6px' }}>
-                      <button
-                        type="button"
-                        className="btn btn-primary"
-                        style={{ flex: 1, padding: '4px 8px', fontSize: '0.72rem' }}
-                        onClick={async () => {
-                          try {
-                            const res = await api.reviewTicket(tk.id, 'APPROVED', 'Verified from Command Pulse');
-                            toast.success(res.taskCompleted ? `Verified & completed task!` : `Verified ticket #${tk.id}`);
-                            window.dispatchEvent(new CustomEvent('frontier:workspace-updated'));
-                          } catch (err) { toast.error(err.message); }
-                        }}
-                      >
-                        {tk.scope === 'SPRINT_VERIFY' ? 'Verify' : 'Approve'}
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-secondary"
-                        style={{ flex: 1, padding: '4px 8px', fontSize: '0.72rem' }}
-                        onClick={async () => {
-                          try {
-                            if (tk.scope === 'SPRINT_VERIFY') {
-                              await api.reviewTicket(tk.id, 'CHANGES_REQUESTED', 'Changes requested from Command Pulse');
-                            } else {
-                              await api.denyTicket(tk.id);
-                            }
-                            toast.info(`Updated ticket #${tk.id}`);
-                            window.dispatchEvent(new CustomEvent('frontier:workspace-updated'));
-                          } catch (err) { toast.error(err.message); }
-                        }}
-                      >
-                        {tk.scope === 'SPRINT_VERIFY' ? 'Changes' : 'Deny'}
-                      </button>
-                    </div>
-                  )}
-                </div>
-              ))}
-            </div>
-          ) : (
-            <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
-              No deliverables awaiting peer verification.
-            </div>
-          )}
-        </div>
-
-        <div className="card" style={{ padding: '14px' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-            <span style={{ fontWeight: 600, fontSize: '0.84rem', display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <Activity size={15} style={{ color: 'var(--google-blue)' }} /> Recent Activity
-            </span>
-          </div>
-          {pulse.recentActivity.length > 0 ? (
-            <div className="pulse-activity-list">
-              {pulse.recentActivity.slice(0, 5).map(ev => (
-                <div key={ev.id} className="pulse-activity-item">
-                  <span className="pulse-activity-action">{ev.action}</span>
-                  <span className="pulse-activity-meta">@{ev.actor_handle}</span>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>No recent events logged.</div>
-          )}
-        </div>
       </div>
     </div>
   );
